@@ -2,6 +2,7 @@
 #include "algorithms/TopologicalSort.h"
 #include "algorithms/PriorityScheduler.h"
 #include "algorithms/AdvancedScheduler.h"
+#include "structures/GraphEditor.h"
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -26,11 +27,30 @@ bool number(const std::string& s,Time& n) {auto r=std::from_chars(s.data(),s.dat
 int menu() {
     TaskGraph g; ScheduleResult s; std::string choice,a,b;
     while(true) {
-        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n0 Exit\n";
+        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n13 Edit tasks and dependencies\n0 Exit\n";
         if(!prompt("Choice: ",choice)||choice=="0") return 0;
         if(choice=="1") {
             if(!prompt("Tasks CSV: ",a)||!prompt("Dependencies CSV: ",b)) return 0;
             if(load(a,b,g)) s={}; // Invalidate only after successful graph replacement.
+        } else if(choice=="13") {
+            if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
+            std::string op,id,name,from,to,newFrom,newTo,error;bool ok=false;
+            if(!prompt("Edit: 1 add task, 2 delete task, 3 replace task, 4 add dependency, 5 delete dependency, 6 replace dependency: ",op)) return 0;
+            if(op=="1"||op=="2"||op=="3") {
+                Task value;Time duration,priority;
+                if(op!="1"&&!prompt("Existing task ID: ",id)) return 0;
+                if(op!="2") {
+                    if(!prompt("New ID: ",value.id)||!prompt("Name: ",value.name)||!prompt("Duration: ",a)||!prompt("Priority: ",b)) return 0;
+                    if(!number(a,duration)||!number(b,priority)||duration<1||duration>20||priority<1||priority>10) {std::cout<<"Invalid task values\n";continue;}
+                    value.duration=static_cast<int>(duration);value.priority=static_cast<int>(priority);
+                }
+                ok=editTask(g,op=="1"?EditKind::Add:op=="2"?EditKind::Remove:EditKind::Replace,id,value,error);
+            } else if(op=="4"||op=="5"||op=="6") {
+                if(op!="4"&&(!prompt("Existing from: ",from)||!prompt("Existing to: ",to))) return 0;
+                if(op!="5"&&(!prompt("New from: ",newFrom)||!prompt("New to: ",newTo))) return 0;
+                ok=editDependency(g,op=="4"?EditKind::Add:op=="5"?EditKind::Remove:EditKind::Replace,from,to,newFrom,newTo,error);
+            } else {std::cout<<"Invalid edit choice\n";continue;}
+            if(ok) {s={};std::cout<<"Graph updated; run scheduling again\n";}else std::cout<<error<<'\n';
         } else if(choice=="10"||choice=="11"||choice=="12") {
             if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
             if(choice=="10") {
