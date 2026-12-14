@@ -66,3 +66,7 @@ C,D
 ### P6d 输入格式加固
 
 C++ 和网页均拒绝非法 UTF-8、NUL 字节、裸 CR 和引号内换行；合法 UTF-8 BOM、LF、CRLF、中文、emoji、引号转义及逗号字段仍可使用。网页额外交叉校验最早/最晚时刻、关键路径长度及就绪集合峰值。超过500任务时可通过搜索选择后续任务，但甘特图仍受展示上限限制。详情见 [加固测试](hardening_tests.md)。
+
+### P6e 一键试用
+
+在项目根目录运行 `bash scripts/try.sh`，它会生成新的 `output/trial.XXXXXX/DagFlow_Studio.html`（内置本次 C++ 真实输出），可直接浏览器打开并用文件选择器导入自建图或完整结果包。想为自己的导出包生成单文件页面，执行 `python3 scripts/make_studio.py output/my_case output/my_case.html`。目标文件不能已存在；页面会嵌入该包数据，请不要把含私人信息的页面发给他人。课程数据须自建示意。

@@ -2,14 +2,17 @@
 #include "algorithms/AdvancedScheduler.h"
 #include <algorithm>
 #include <vector>
+#include <set>
+#include <numeric>
 namespace dagflow {
-// Independent event replay: no ready queue or scheduler call. O(n^2+e).
+// Independent event replay using release-time order and an auxiliary STL set.
+// Does not use the production ready queues or scheduler. O(e+n log n) for m<=8.
 inline bool validateResult(const TaskGraph& g,const AdvancedResult& a,std::string& error) {
     auto fail=[&](const std::string& why){error=why;return false;};
     error.clear();const auto& s=a.schedule;const int n=g.vertexCount(),m=a.processors;
     if(!s.valid||n<=0||s.count!=n||m<1||m>8||!s.rows||!a.cpu) return fail("Invalid result shape");
     if(a.policy!=Policy::Priority&&a.policy!=Policy::FIFO&&a.policy!=Policy::Shortest&&a.policy!=Policy::Critical) return fail("Unknown policy");
-    std::vector<Time> finish(n,-1),release(n,0),rank(n,0);std::vector<bool> dispatched(n,false);
+    std::vector<Time> finish(n,-1),release(n,0),rank(n,0);
     Time work=0;for(int u=0;u<n;++u) work+=g.task(u).duration;
     for(int i=0;i<n;++i) {
         const auto& r=s.rows[i];const int u=r.vertex,k=a.cpu[i];
@@ -38,16 +41,22 @@ inline bool validateResult(const TaskGraph& g,const AdvancedResult& a,std::strin
             default:return g.task(u).priority;
         }
     };
-    Time end[8]={},now=0,wait=0;int row=0,peak=0;
+    // Releases come from the submitted finish times, already checked against every edge.
+    // Sorting once avoids the old O(n) scan at each dispatch/completion event.
+    std::vector<int> releaseOrder(n);std::iota(releaseOrder.begin(),releaseOrder.end(),0);
+    std::sort(releaseOrder.begin(),releaseOrder.end(),[&](int u,int v){return release[u]<release[v]||(release[u]==release[v]&&u<v);});
+    std::set<std::pair<Time,int>> pending;
+    Time end[8]={},now=0,wait=0;int row=0,peak=0,nextRelease=0;
     while(row<n) {
-        int ready=0;for(int u=0;u<n;++u) if(!dispatched[u]&&release[u]<=now) ++ready;
-        peak=std::max(peak,ready);
-        for(int k=0;k<m;++k) if(end[k]<=now) {
-            int best=-1;
-            for(int u=0;u<n;++u) if(!dispatched[u]&&release[u]<=now&&(best<0||key(u)<key(best)||(key(u)==key(best)&&u<best))) best=u;
-            if(best<0) continue;
-            if(row>=n||s.rows[row].vertex!=best||a.cpu[row]!=k||s.rows[row].start!=now) return fail("Dispatch policy/CPU order or unnecessary idle time");
-            dispatched[best]=true;end[k]=s.rows[row].finish;wait+=s.rows[row].wait();++row;
+        while(nextRelease<n&&release[releaseOrder[nextRelease]]<=now) {
+            int u=releaseOrder[nextRelease++];pending.emplace(key(u),u);
+        }
+        peak=std::max(peak,static_cast<int>(pending.size()));
+        for(int k=0;k<m&&!pending.empty();++k) if(end[k]<=now) {
+            auto it=pending.begin();const int best=it->second;
+            if(s.rows[row].vertex!=best||a.cpu[row]!=k||s.rows[row].start!=now) return fail("Dispatch policy/CPU order or unnecessary idle time");
+            pending.erase(it);end[k]=s.rows[row].finish;wait+=s.rows[row].wait();++row;
+            if(row==n) break;
         }
         if(row==n) break;
         Time next=work+1;for(int k=0;k<m;++k) if(end[k]>now) next=std::min(next,end[k]);
