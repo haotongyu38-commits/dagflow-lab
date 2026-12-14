@@ -11,3 +11,7 @@ AI辅助建立独立工程骨架、构建配置、需求追踪、架构/算法�
 ## P0 — 远程初始化
 
 用户创建独立私有仓库 haotongyu38-commits/dagflow-lab；AI 辅助同步工程文本，未操作 NVWA。远程提交与原本地提交 SHA 不同。
+
+## P1 — CSV 辅助模块
+
+AI 编写 CSV 词法解析与独立单元测试；本地 Debug 和 ASan/UBSan 构建及 CTest 均通过 2/2。测试 BOM、CRLF、引号、转义、空字段、格式错误与失败保留旧数据。尚未进行远程 CI。M1 尚未完成：缺核心邻接表、任务语义校验及建图集成。CSV 辅助缓冲采用 std::vector，非核心图存储；STL 许可待教师确认。详见 doc/p1_graph_contract.md。
