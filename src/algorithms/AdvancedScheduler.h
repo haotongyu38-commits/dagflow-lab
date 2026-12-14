@@ -11,17 +11,30 @@ struct AdvancedResult {
     ScheduleResult schedule;
     std::unique_ptr<int[]> cpu; // indexed by schedule row, zero-based
     int processors=0;
+    Policy policy=Policy::Priority;
     std::int64_t popNs=0;
 };
+inline std::unique_ptr<Time[]> bottomRanks(const TaskGraph& g) {
+    const auto t=topologicalSort(g); if(!t.acyclic) return {};
+    auto rank=std::make_unique<Time[]>(g.vertexCount());
+    for(int i=t.count-1;i>=0;--i) {
+        int u=t.order[i]; Time tail=0;
+        for(int e=g.firstEdge(u);e!=-1;e=g.nextEdge(e)) if(rank[g.edgeTo(e)]>tail) tail=rank[g.edgeTo(e)];
+        rank[u]=g.task(u).duration+tail;
+    }
+    return rank;
+}
 namespace detail {
 template<class Queue>
-AdvancedResult simulate(const TaskGraph& g,int m,bool measure) {
+AdvancedResult simulate(const TaskGraph& g,int m,bool measure,Policy policy) {
     const int n=g.vertexCount();
     if(n==0 || m<1 || m>8) return {};
-    AdvancedResult a; a.processors=m; auto& s=a.schedule;
+    AdvancedResult a; a.processors=m; a.policy=policy; auto& s=a.schedule;
     s.rows=std::make_unique<ScheduledTask[]>(n); a.cpu=std::make_unique<int[]>(n);
     auto degree=std::make_unique<int[]>(n); auto ready=std::make_unique<Time[]>(n);
-    Queue q(g); int running[8]; Time end[8]={};
+    auto rank=policy==Policy::Critical?bottomRanks(g):nullptr;
+    if(policy==Policy::Critical && !rank) return {};
+    Queue q(g,ReadyOrder{policy,ready.get(),rank.get()}); int running[8]; Time end[8]={};
     for(int k=0;k<m;++k) running[k]=-1;
     for(int i=0;i<n;++i) {degree[i]=g.inDegree(i);if(!degree[i]) q.push(i);}
     Time now=0; int completed=0;
@@ -51,8 +64,8 @@ AdvancedResult simulate(const TaskGraph& g,int m,bool measure) {
     s.makespan=now;s.valid=true;return a;
 }
 }
-inline AdvancedResult advancedSchedule(const TaskGraph& g,int processors,bool heap=true,bool measure=false) {
-    return heap?detail::simulate<MinHeap>(g,processors,measure):detail::simulate<OrderedList>(g,processors,measure);
+inline AdvancedResult advancedSchedule(const TaskGraph& g,int processors,bool heap=true,bool measure=false,Policy policy=Policy::Priority) {
+    return heap?detail::simulate<MinHeap>(g,processors,measure,policy):detail::simulate<OrderedList>(g,processors,measure,policy);
 }
 struct CriticalResult {
     bool valid=false; Time duration=0;

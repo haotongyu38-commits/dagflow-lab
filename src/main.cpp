@@ -3,6 +3,9 @@
 #include "algorithms/PriorityScheduler.h"
 #include "algorithms/AdvancedScheduler.h"
 #include "structures/GraphEditor.h"
+#include "services/ResultValidator.h"
+#include "algorithms/CyclePath.h"
+#include <filesystem>
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -17,7 +20,11 @@ bool load(const std::string& a,const std::string& b,TaskGraph& g) {
 }
 bool topology(const TaskGraph& g) {
     const auto r=topologicalSort(g);
-    if(!r.acyclic) {std::cout<<"Cycle detected: scheduling rejected\n"; return false;}
+    if(!r.acyclic) {
+        std::cout<<"Cycle detected: scheduling rejected\nCycle path:";
+        for(int u:cyclePath(g)) std::cout<<' '<<g.task(u).id;
+        std::cout<<'\n';return false;
+    }
     std::cout<<"Topological order:";
     for(int i=0;i<r.count;++i) std::cout<<' '<<g.task(r.order[i]).id;
     std::cout<<'\n'; return true;
@@ -27,11 +34,25 @@ bool number(const std::string& s,Time& n) {auto r=std::from_chars(s.data(),s.dat
 int menu() {
     TaskGraph g; ScheduleResult s; std::string choice,a,b;
     while(true) {
-        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n13 Edit tasks and dependencies\n0 Exit\n";
+        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n13 Edit tasks and dependencies\n14 Compare policies and validate results\n0 Exit\n";
         if(!prompt("Choice: ",choice)||choice=="0") return 0;
         if(choice=="1") {
             if(!prompt("Tasks CSV: ",a)||!prompt("Dependencies CSV: ",b)) return 0;
             if(load(a,b,g)) s={}; // Invalidate only after successful graph replacement.
+        } else if(choice=="14") {
+            if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
+            Time m;if(!prompt("Processors (1-8): ",a))return 0;
+            if(!number(a,m)||m<1||m>8) {std::cout<<"Invalid processor count\n";continue;}
+            auto c=criticalPath(g);if(!c.valid) {topology(g);continue;}
+            Time work=0;for(int i=0;i<g.vertexCount();++i) work+=g.task(i).duration;
+            const Time bound=std::max(c.duration,(work+m-1)/m);
+            std::cout<<"Lower bound: "<<bound<<"\nPolicy | makespan | total wait | peak ready | utilization (%) | gap | validation\n";
+            for(auto p:{Policy::Priority,Policy::FIFO,Policy::Shortest,Policy::Critical}) {
+                auto r=advancedSchedule(g,static_cast<int>(m),true,false,p);std::string error;
+                if(!validateResult(g,r,error)) {std::cout<<policyName(p)<<" FAILED: "<<error<<'\n';continue;}
+                const auto& t=r.schedule;
+                std::cout<<policyName(p)<<" | "<<t.makespan<<" | "<<t.totalWait<<" | "<<t.peak<<" | "<<100.0*work/(m*static_cast<double>(t.makespan))<<" | "<<t.makespan-bound<<" | PASS\n";
+            }
         } else if(choice=="13") {
             if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
             std::string op,id,name,from,to,newFrom,newTo,error;bool ok=false;
@@ -73,7 +94,8 @@ int menu() {
             else {
                 if(!s.valid) {std::cout<<"No valid schedule\n";continue;}
                 if(!prompt("Output report path (.txt): ",a))return 0;
-                if(std::ifstream(a).good()) {std::cout<<"File exists; choose a new path\n";continue;}
+                std::error_code ec;const auto status=std::filesystem::symlink_status(a,ec);
+                if((ec&&ec!=std::errc::no_such_file_or_directory)||status.type()!=std::filesystem::file_type::not_found) {std::cout<<"File exists or path is inaccessible; choose a new path\n";continue;}
                 std::ofstream out(a); bool ok=out&&saveSchedule(out,g,s); out.close();
                 std::cout<<(ok&&out?"Saved report\n":"Unable to save report\n");
             }

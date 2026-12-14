@@ -1,0 +1,61 @@
+#pragma once
+#include "algorithms/AdvancedScheduler.h"
+#include <algorithm>
+#include <vector>
+namespace dagflow {
+// Independent event replay: no ready queue or scheduler call. O(n^2+e).
+inline bool validateResult(const TaskGraph& g,const AdvancedResult& a,std::string& error) {
+    auto fail=[&](const std::string& why){error=why;return false;};
+    error.clear();const auto& s=a.schedule;const int n=g.vertexCount(),m=a.processors;
+    if(!s.valid||n<=0||s.count!=n||m<1||m>8||!s.rows||!a.cpu) return fail("Invalid result shape");
+    if(a.policy!=Policy::Priority&&a.policy!=Policy::FIFO&&a.policy!=Policy::Shortest&&a.policy!=Policy::Critical) return fail("Unknown policy");
+    std::vector<Time> finish(n,-1),release(n,0),rank(n,0);std::vector<bool> dispatched(n,false);
+    Time work=0;for(int u=0;u<n;++u) work+=g.task(u).duration;
+    for(int i=0;i<n;++i) {
+        const auto& r=s.rows[i];const int u=r.vertex,k=a.cpu[i];
+        if(u<0||u>=n||k<0||k>=m) return fail("Out-of-range task or CPU");
+        if(finish[u]>=0) return fail("Duplicate task: "+g.task(u).id);
+        if(r.start<0||r.finish>work||r.finish<r.start||r.finish-r.start!=g.task(u).duration) return fail("Invalid duration: "+g.task(u).id);
+        finish[u]=r.finish;
+    }
+    // A valid positive-duration schedule cannot contain a directed cycle.
+    for(int u=0;u<n;++u) for(int e=g.firstEdge(u);e!=-1;e=g.nextEdge(e)) {
+        int v=g.edgeTo(e);release[v]=std::max(release[v],finish[u]);
+    }
+    for(int i=0;i<n;++i) {const auto& r=s.rows[i];if(r.ready!=release[r.vertex]||r.start<r.ready) return fail("Dependency or ready time: "+g.task(r.vertex).id);}
+    if(a.policy==Policy::Critical) {
+        // Finish-time order is topological after dependency checks.
+        // Use a separate ordering by finish time, not the scheduler rank routine.
+        std::vector<int> order(n);for(int i=0;i<n;++i) order[i]=i;
+        std::sort(order.begin(),order.end(),[&](int u,int v){return finish[u]>finish[v];});
+        for(int u:order) {Time tail=0;for(int e=g.firstEdge(u);e!=-1;e=g.nextEdge(e)) tail=std::max(tail,rank[g.edgeTo(e)]);rank[u]=g.task(u).duration+tail;}
+    }
+    auto key=[&](int u)->Time {
+        switch(a.policy) {
+            case Policy::FIFO:return release[u];
+            case Policy::Shortest:return g.task(u).duration;
+            case Policy::Critical:return -rank[u];
+            default:return g.task(u).priority;
+        }
+    };
+    Time end[8]={},now=0,wait=0;int row=0,peak=0;
+    while(row<n) {
+        int ready=0;for(int u=0;u<n;++u) if(!dispatched[u]&&release[u]<=now) ++ready;
+        peak=std::max(peak,ready);
+        for(int k=0;k<m;++k) if(end[k]<=now) {
+            int best=-1;
+            for(int u=0;u<n;++u) if(!dispatched[u]&&release[u]<=now&&(best<0||key(u)<key(best)||(key(u)==key(best)&&u<best))) best=u;
+            if(best<0) continue;
+            if(row>=n||s.rows[row].vertex!=best||a.cpu[row]!=k||s.rows[row].start!=now) return fail("Dispatch policy/CPU order or unnecessary idle time");
+            dispatched[best]=true;end[k]=s.rows[row].finish;wait+=s.rows[row].wait();++row;
+        }
+        if(row==n) break;
+        Time next=work+1;for(int k=0;k<m;++k) if(end[k]>now) next=std::min(next,end[k]);
+        if(next>work) return fail("Blocked replay");
+        now=next;
+    }
+    Time makespan=0;for(int k=0;k<m;++k) makespan=std::max(makespan,end[k]);
+    if(s.makespan!=makespan||s.totalWait!=wait||s.peak!=peak) return fail("Incorrect statistics");
+    return true;
+}
+}

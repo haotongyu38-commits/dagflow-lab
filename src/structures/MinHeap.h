@@ -1,16 +1,14 @@
 #pragma once
-#include "TaskGraph.h"
+#include "ReadyOrder.h"
 namespace dagflow {
 class MinHeap {
     const TaskGraph& g_;
+    ReadyOrder order_;
     std::unique_ptr<int[]> a_;
     int n_=0;
-    bool better(int a,int b) const {
-        const int p=g_.task(a).priority,q=g_.task(b).priority;
-        return p<q || (p==q && a<b);
-    }
+    bool better(int a,int b) const { return order_.better(g_,a,b); }
 public:
-    explicit MinHeap(const TaskGraph& g):g_(g),a_(std::make_unique<int[]>(g.vertexCount())) {}
+    explicit MinHeap(const TaskGraph& g,ReadyOrder order={}):g_(g),order_(order),a_(std::make_unique<int[]>(g.vertexCount())) {}
     int size() const noexcept {return n_;}
     void push(int v) {
         if(n_==g_.vertexCount()) throw std::logic_error("heap full");
