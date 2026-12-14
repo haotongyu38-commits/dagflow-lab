@@ -35,7 +35,7 @@ bool number(const std::string& s,Time& n) {auto r=std::from_chars(s.data(),s.dat
 int menu() {
     TaskGraph g; ScheduleResult s; std::string choice,a,b;
     while(true) {
-        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n13 Edit tasks and dependencies\n14 Compare policies and validate results\n15 Save graph CSV directory\n16 Export validated schedule bundle\n0 Exit\n";
+        std::cout<<"\n=== DagFlow Lab / 任务调度工作台 ===\n1 读入 CSV / Load CSV files\n2 图信息与入度 / Graph and indegrees\n3 拓扑排序与判环 / Topological sort\n4 有序表优先级调度 / Priority schedule\n5 时间轴 / Timeline\n6 统计与等待排名 / Statistics\n7 任务查询 / Task query\n8 区间查询 / Interval query\n9 保存串行报告 / Save schedule report\n10 堆与线性表比较 / Heap comparison\n11 AOE 关键路径 / Critical path\n12 并行调度 (1-8) / Parallel schedule\n13 编辑任务和依赖 / Edit graph\n14 策略比较与推荐 / Compare policies\n15 保存任务图 CSV / Save graph\n16 导出可视化数据 / Export bundle\n17 保存并退出 / Save and exit\n0 直接退出 / Exit\n";
         if(!prompt("Choice: ",choice)||choice=="0") return 0;
         if(choice=="1") {
             if(!prompt("Tasks CSV: ",a)||!prompt("Dependencies CSV: ",b)) return 0;
@@ -46,6 +46,12 @@ int menu() {
             if(!number(a,m)||m<1||m>8) {std::cout<<"Invalid processor count\n";continue;}
             std::string error;auto review=reviewPolicies(g,static_cast<int>(m),error);
             if(!review.valid) std::cout<<error<<'\n';else printReview(std::cout,review);
+        } else if(choice=="17") {
+            if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
+            std::string error;
+            if(!prompt("New export directory: ",a))return 0;
+            if(exportBundle(a,g,s.valid?1:0,Policy::Priority,error)) {std::cout<<"Export saved\n";return 0;}
+            std::cout<<error<<'\n';
         } else if(choice=="15"||choice=="16") {
             if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
             Time m=0;Policy policy=Policy::Priority;std::string error;
@@ -111,10 +117,20 @@ int menu() {
 int main(int argc,char** argv) {
     if(argc==2&&std::string(argv[1])=="--version") {std::cout<<"DagFlow Lab 0.1.0\n";return 0;}
     if(argc==1) return menu();
+    // Non-interactive export for reproducible visualization and teaching demonstrations.
+    if(argc==7&&std::string(argv[1])=="--export") {
+        Time m;const std::string name=argv[5];Policy p=Policy::Priority;bool found=false;
+        for(auto candidate:{Policy::Priority,Policy::FIFO,Policy::Shortest,Policy::Critical})
+            if(name==policyName(candidate)){p=candidate;found=true;}
+        if(!number(argv[4],m)||m<1||m>8||!found) {std::cerr<<"Invalid processor count or policy\n";return 1;}
+        TaskGraph g;if(!load(argv[2],argv[3],g))return 1;
+        std::string error;if(!exportBundle(argv[6],g,static_cast<int>(m),p,error)){std::cerr<<error<<'\n';return 2;}
+        std::cout<<"Export saved\n";return 0;
+    }
     if(argc==3) {
         TaskGraph g; if(!load(argv[1],argv[2],g))return 1;
         printGraph(std::cout,g); if(!topology(g))return 2;
         auto s=prioritySchedule(g);if(!s.valid)return 2;printSchedule(std::cout,g,s);return 0;
     }
-    std::cerr<<"Usage: dagflow [tasks.csv deps.csv]\n";return 1;
+    std::cerr<<"Usage: dagflow [tasks.csv deps.csv]\n       dagflow --export tasks.csv deps.csv processors Priority|FIFO|Shortest|Critical new_directory\n";return 1;
 }
