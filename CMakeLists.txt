@@ -90,3 +90,22 @@ endif()
 if(BUILD_TESTING)
   add_test(NAME p6_pre_report COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:dagflow> -DDATA=${CMAKE_CURRENT_SOURCE_DIR}/data -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/test/integration/pre_report_test.cmake)
 endif()
+
+# Post-P6 hardening: independent reference, UTF-8/CSV and cross-language tests.
+if(BUILD_TESTING)
+  add_executable(stress_test test/unit/stress_test.cpp)
+  target_link_libraries(stress_test PRIVATE dagflow_topology)
+  add_test(NAME hardening_core_stress COMMAND stress_test)
+  add_executable(io_stress_test test/unit/io_stress_test.cpp)
+  target_link_libraries(io_stress_test PRIVATE dagflow_graph dagflow_topology)
+  add_test(NAME hardening_io_stress COMMAND io_stress_test)
+  find_program(DAGFLOW_NODE_EXECUTABLE NAMES node nodejs)
+  if(DAGFLOW_NODE_EXECUTABLE)
+    add_executable(bundle_matrix_driver test/unit/bundle_matrix_driver.cpp)
+    target_link_libraries(bundle_matrix_driver PRIVATE dagflow_graph dagflow_topology)
+    add_test(NAME hardening_bundle_matrix COMMAND ${CMAKE_COMMAND}
+      -DDRIVER=$<TARGET_FILE:bundle_matrix_driver> -DNODE=${DAGFLOW_NODE_EXECUTABLE}
+      -DVALIDATOR=${CMAKE_CURRENT_SOURCE_DIR}/test/browser/validation_test.js
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/test/integration/bundle_matrix_test.cmake)
+  endif()
+endif()

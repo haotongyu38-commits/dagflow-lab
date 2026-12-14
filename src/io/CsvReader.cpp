@@ -1,4 +1,5 @@
 #include "CsvReader.h"
+#include "model/TextValidation.h"
 #include <utility>
 
 namespace dagflow {
@@ -9,7 +10,10 @@ bool readCsv(std::istream& input, std::vector<CsvRow>& rows, std::string& error)
     error.clear();
     while (std::getline(input, line)) {
         ++number;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line.back() == '\r' && !input.eof()) line.pop_back();
+        if(line.find('\r')!=std::string::npos || !validUtf8(line)) {
+            error="line "+std::to_string(number)+": invalid UTF-8, NUL or bare carriage return";return false;
+        }
         if (number == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         CsvRow row{number, {}};
         std::string field;

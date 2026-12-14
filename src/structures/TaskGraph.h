@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include "model/TextValidation.h"
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
@@ -58,7 +59,7 @@ public:
     int nextEdge(int i) const { checkEdge(i); return edges_[i].next; }
     int edgeTo(int i) const { checkEdge(i); return edges_[i].to; }
     bool addTask(const Task& t) {
-        if (n_ == vc_ || t.id.empty() || t.name.empty() || t.duration < 1 || t.duration > 20 || t.priority < 1 || t.priority > 10 || findTask(t.id) != -1) return false;
+        if (n_ == vc_ || !validTaskText(t.id) || !validTaskText(t.name) || t.duration < 1 || t.duration > 20 || t.priority < 1 || t.priority > 10 || findTask(t.id) != -1) return false;
         const auto slot = idSlot(t.id);
         vertices_[n_].task = t; ids_[slot] = ++n_; return true;
     }
