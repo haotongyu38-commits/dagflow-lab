@@ -1,0 +1,6 @@
+/build*/
+/output/*
+!/output/.gitkeep
+*.o
+*.exe
+.DS_Store
