@@ -2,7 +2,7 @@
 
 数据结构课程设计题目二十九：任务调度与依赖综合管理系统。
 
-当前版本 **0.1.0 / P1 进行中**：工程初始化完成，CSV 词法解析辅助模块已实现；核心功能均未完成。
+当前版本 **0.1.0 / P1**：CSV 解析、任务校验、邻接表与建图功能已实现并通过本地测试。P2–P6 尚未完成。
 独立项目，不依赖 NVWA、ROS、CUDA 或外部网络服务。
 
 ## 构建与运行
@@ -11,7 +11,7 @@
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
 ctest --test-dir build --output-on-failure
-./build/dagflow
+./build/dagflow data/normal/tasks.csv data/normal/deps.csv
 ```
 
 可选内存检查：`cmake -S . -B build-asan -DDAGFLOW_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug`。
@@ -24,7 +24,7 @@ UTF-8 CSV，`tasks.csv` 表头 `id,name,duration,priority`，`deps.csv` 表头 `
 ## 开发状态
 
 - P0：工程骨架与设计草案
-- P1：CSV 辅助模块完成；邻接表、语义校验、事务式建图待实现（见 doc/p1_graph_contract.md）
+- P1：邻接表、CSV语义校验、事务式建图完成；菜单集成待 P3（见 doc/p1_graph_contract.md）
 - P2：M2 自实现队列与 Kahn（TODO）
 - P3：M3–M6 有序线性表调度、时序、排序查询、菜单（TODO）
 - P4：E1–E3 小顶堆、AOE、双处理器（TODO）
