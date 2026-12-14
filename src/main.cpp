@@ -5,6 +5,7 @@
 #include "structures/GraphEditor.h"
 #include "services/ResultValidator.h"
 #include "algorithms/CyclePath.h"
+#include "io/ExportBundle.h"
 #include <filesystem>
 #include <charconv>
 #include <fstream>
@@ -34,7 +35,7 @@ bool number(const std::string& s,Time& n) {auto r=std::from_chars(s.data(),s.dat
 int menu() {
     TaskGraph g; ScheduleResult s; std::string choice,a,b;
     while(true) {
-        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n13 Edit tasks and dependencies\n14 Compare policies and validate results\n0 Exit\n";
+        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n13 Edit tasks and dependencies\n14 Compare policies and validate results\n15 Save graph CSV directory\n16 Export validated schedule bundle\n0 Exit\n";
         if(!prompt("Choice: ",choice)||choice=="0") return 0;
         if(choice=="1") {
             if(!prompt("Tasks CSV: ",a)||!prompt("Dependencies CSV: ",b)) return 0;
@@ -43,16 +44,20 @@ int menu() {
             if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
             Time m;if(!prompt("Processors (1-8): ",a))return 0;
             if(!number(a,m)||m<1||m>8) {std::cout<<"Invalid processor count\n";continue;}
-            auto c=criticalPath(g);if(!c.valid) {topology(g);continue;}
-            Time work=0;for(int i=0;i<g.vertexCount();++i) work+=g.task(i).duration;
-            const Time bound=std::max(c.duration,(work+m-1)/m);
-            std::cout<<"Lower bound: "<<bound<<"\nPolicy | makespan | total wait | peak ready | utilization (%) | gap | validation\n";
-            for(auto p:{Policy::Priority,Policy::FIFO,Policy::Shortest,Policy::Critical}) {
-                auto r=advancedSchedule(g,static_cast<int>(m),true,false,p);std::string error;
-                if(!validateResult(g,r,error)) {std::cout<<policyName(p)<<" FAILED: "<<error<<'\n';continue;}
-                const auto& t=r.schedule;
-                std::cout<<policyName(p)<<" | "<<t.makespan<<" | "<<t.totalWait<<" | "<<t.peak<<" | "<<100.0*work/(m*static_cast<double>(t.makespan))<<" | "<<t.makespan-bound<<" | PASS\n";
+            std::string error;auto review=reviewPolicies(g,static_cast<int>(m),error);
+            if(!review.valid) std::cout<<error<<'\n';else printReview(std::cout,review);
+        } else if(choice=="15"||choice=="16") {
+            if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
+            Time m=0;Policy policy=Policy::Priority;std::string error;
+            if(choice=="16") {
+                if(!prompt("Processors (1-8): ",a))return 0;
+                if(!number(a,m)||m<1||m>8){std::cout<<"Invalid processor count\n";continue;}
+                Time p;if(!prompt("Policy: 1 Priority, 2 FIFO, 3 Shortest, 4 Critical: ",a))return 0;
+                if(!number(a,p)||p<1||p>4){std::cout<<"Invalid policy\n";continue;}
+                policy=static_cast<Policy>(p-1);
             }
+            if(!prompt("New export directory: ",a))return 0;
+            if(exportBundle(a,g,static_cast<int>(m),policy,error))std::cout<<"Export saved\n";else std::cout<<error<<'\n';
         } else if(choice=="13") {
             if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
             std::string op,id,name,from,to,newFrom,newTo,error;bool ok=false;
