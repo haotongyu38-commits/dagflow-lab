@@ -1,0 +1,34 @@
+# DagFlow Lab
+
+数据结构课程设计题目二十九：任务调度与依赖综合管理系统。
+
+当前版本 **P0 / 0.1.0**：仅工程初始化、设计草案与模拟数据；核心功能均未实现。
+独立项目，不依赖 NVWA、ROS、CUDA 或外部网络服务。
+
+## 构建与运行
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+./build/dagflow
+```
+
+可选内存检查：`cmake -S . -B build-asan -DDAGFLOW_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug`。
+
+## 数据格式
+
+UTF-8 CSV，`tasks.csv` 表头 `id,name,duration,priority`，`deps.csv` 表头 `from,to`。
+边 from → to 表示 from 完成后 to 才可执行。任务编号唯一非空，名称非空，时长 1–20，优先级 1–10（小值优先）。正式数据由学生自建；当前 data 中为 AI 辅助构造的示意练习数据，请自行审核、调整并说明来源。
+
+## 开发状态
+
+- P0：工程骨架与设计草案
+- P1：M1 数据读入与邻接表（TODO）
+- P2：M2 自实现队列与 Kahn（TODO）
+- P3：M3–M6 有序线性表调度、时序、排序查询、菜单（TODO）
+- P4：E1–E3 小顶堆、AOE、双处理器（TODO）
+- P5：策略比较、验证、性能测试（TODO）
+- P6：离线可视化、报告、演示（TODO）
+
+设计与验收依据见 `doc/requirements.md`。核心结构与算法由学生独立编写、理解、测试；AI 辅助范围应如实写入报告。教师对 STL 的要求优先于此草案。
