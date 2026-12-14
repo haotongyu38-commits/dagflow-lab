@@ -1,6 +1,7 @@
 #include "io/TaskLoader.h"
 #include "algorithms/TopologicalSort.h"
 #include "algorithms/PriorityScheduler.h"
+#include "algorithms/AdvancedScheduler.h"
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -25,11 +26,21 @@ bool number(const std::string& s,Time& n) {auto r=std::from_chars(s.data(),s.dat
 int menu() {
     TaskGraph g; ScheduleResult s; std::string choice,a,b;
     while(true) {
-        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n0 Exit\n";
+        std::cout<<"\n=== DagFlow Lab ===\n1 Load CSV files\n2 Graph and indegrees\n3 Topological sort\n4 Priority schedule (ordered list)\n5 Timeline\n6 Statistics and wait ranking\n7 Task query\n8 Interval query\n9 Save schedule report\n10 Heap schedule and pop comparison\n11 AOE critical path\n12 Parallel schedule (1-8 processors)\n0 Exit\n";
         if(!prompt("Choice: ",choice)||choice=="0") return 0;
         if(choice=="1") {
             if(!prompt("Tasks CSV: ",a)||!prompt("Dependencies CSV: ",b)) return 0;
             if(load(a,b,g)) s={}; // Invalidate only after successful graph replacement.
+        } else if(choice=="10"||choice=="11"||choice=="12") {
+            if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
+            if(choice=="10") {
+                auto h=advancedSchedule(g,1,true,true),l=advancedSchedule(g,1,false,true);
+                if(!h.schedule.valid||!l.schedule.valid) {std::cout<<"Cycle detected: scheduling rejected\n";continue;}
+                printAdvanced(std::cout,g,h);
+                std::cout<<"Heap pop total (ns): "<<h.popNs<<"\nList pop total (ns): "<<l.popNs<<"\nSingle instrumented run; timer overhead included\n";
+            } else if(choice=="11") {auto c=criticalPath(g);printCritical(std::cout,g,c);if(c.valid) std::cout<<"Serial makespan: "<<prioritySchedule(g).makespan<<'\n';}
+            else {Time m;if(!prompt("Processors (1-8): ",a))return 0;if(!number(a,m)||m<1||m>8) {std::cout<<"Invalid processor count\n";continue;}
+                auto r=advancedSchedule(g,static_cast<int>(m));printAdvanced(std::cout,g,r);auto c=criticalPath(g);if(r.schedule.valid&&c.valid)std::cout<<"AOE theoretical makespan: "<<c.duration<<'\n';}
         } else if(choice=="2"||choice=="3"||choice=="4"||choice=="5"||choice=="6"||choice=="7"||choice=="8"||choice=="9") {
             if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
             if(choice=="2") printGraph(std::cout,g);
