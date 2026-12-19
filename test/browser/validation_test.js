@@ -1,14 +1,14 @@
 'use strict';
 // Node-only regression for the browser import validator. Reference fixtures are
 // synthetic; generated independently of the C++ scheduler, not benchmark data.
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const assert=require('assert').strict,fs=require('fs'),path=require('path'),vm=require('vm');  // 不用 node: 前缀，兼容 Node 12
 const root=path.resolve(__dirname,'../..');
 const code=fs.readFileSync(path.join(root,'visualization/dashboard.js'),'utf8');
 const ctx=vm.createContext({});vm.runInContext(code.slice(0,code.indexOf('function el(')),ctx);
 const parse=vm.runInContext('parseBundle',ctx);
 const policies=['Priority','FIFO','Shortest','Critical'];
 let seed=20261214;function rand(n){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n;}
-const field=x=>'"'+String(x).replaceAll('"','""')+'"';
+const field=x=>'"'+String(x).split('"').join('""')+'"';  // 不用 replaceAll，兼容 Node 12
 const csv=(header,rows)=>header+'\n'+rows.map(row=>row.map(field).join(',')).join('\n')+'\n';
 function fixture(n,edges,duration,priority,m,policy){
  const id=i=>'T'+i, pred=Array.from({length:n},()=>[]),succ=Array.from({length:n},()=>[]);
@@ -18,7 +18,7 @@ function fixture(n,edges,duration,priority,m,policy){
  for(let u=0;u<n;u++){work+=duration[u];for(const p of pred[u])es[u]=Math.max(es[u],es[p]+duration[p]);}
  const critical=Math.max(...es.map((v,u)=>v+duration[u]));
  for(let u=n-1;u>=0;u--){rank[u]=duration[u]+Math.max(0,...succ[u].map(v=>rank[v]));ls[u]=critical-rank[u];}
- const selected=new Set();let u=rank.indexOf(critical);while(u!==-1){selected.add(u);u=succ[u].find(v=>rank[u]===duration[u]+rank[v])??-1;}
+ const selected=new Set();let u=rank.indexOf(critical);while(u!==-1){selected.add(u);const next=succ[u].find(v=>rank[u]===duration[u]+rank[v]);u=next===undefined?-1:next;}  // 不用 ??，兼容 Node 12
  function sim(p){const finish=Array(n).fill(-1),cpus=Array(m).fill(0),rows=[];let now=0,peak=0,wait=0;
   const key=(u,r)=>p==='Priority'?priority[u]:p==='FIFO'?r:p==='Shortest'?duration[u]:-rank[u];
   while(rows.length<n){let ready=[];for(let u=0;u<n;u++)if(finish[u]<0&&pred[u].every(v=>finish[v]>=0&&finish[v]<=now))ready.push([u,Math.max(0,...pred[u].map(v=>finish[v]))]);peak=Math.max(peak,ready.length);ready.sort((a,b)=>key(...a)-key(...b)||a[0]-b[0]);for(let k=0;k<m&&ready.length;k++)if(cpus[k]<=now){const [u,r]=ready.shift();finish[u]=cpus[k]=now+duration[u];wait+=now-r;rows.push([id(u),k+1,r,now,finish[u],now-r]);}if(rows.length<n)now=Math.min(...cpus.filter(x=>x>now));}
