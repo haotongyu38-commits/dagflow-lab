@@ -2,6 +2,7 @@
 #include "io/ExportBundle.h"
 #include <sstream>
 #include <iostream>
+#include <vector>
 using namespace dagflow;
 static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}  // 断言失败即抛异常
 int main(){try{

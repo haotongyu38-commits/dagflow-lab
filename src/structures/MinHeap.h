@@ -1,33 +1,17 @@
 #pragma once
 #include "ReadyOrder.h"
 namespace dagflow {
+// 自实现小顶堆：数组存完全二叉树，下标 0 永远是最该先做的任务
 class MinHeap {
     const TaskGraph& g_;
     ReadyOrder order_;
-    std::unique_ptr<int[]> a_;
+    std::unique_ptr<int[]> a_;  // 堆数组，按层码放二叉树
     int n_=0;  // 当前堆内元素数
     bool better(int a,int b) const { return order_.better(g_,a,b); }
 public:
-    explicit MinHeap(const TaskGraph& g,ReadyOrder order={}):g_(g),order_(order),a_(std::make_unique<int[]>(g.vertexCount())) {}
+    explicit MinHeap(const TaskGraph& g,ReadyOrder order={});  // 容量等于顶点数
     int size() const noexcept {return n_;}
-    void push(int v) {
-        if(n_==g_.vertexCount()) throw std::logic_error("heap full");  // 容量等于顶点数
-        int i=n_++;  // i 是新元素落点
-        while(i>0 && better(v,a_[(i-1)/2])) {a_[i]=a_[(i-1)/2];i=(i-1)/2;}  // 上浮：父节点下拉填空位
-        a_[i]=v;  // 落到最终位置
-    }
-    int pop() {
-        if(!n_) throw std::logic_error("heap empty");  // 空堆不能取
-        const int best=a_[0],v=a_[--n_];  // 堆顶最优，末尾顶上
-        if(!n_) return best;  // 只剩一个直接返回
-        int i=0;
-        while(i<n_/2) {  // i<n_/2 即还有孩子
-            int c=2*i+1;  // 左孩子下标
-            if(c+1<n_ && better(a_[c+1],a_[c])) ++c;  // 取更优的孩子
-            if(!better(a_[c],v)) break;  // 孩子不如 v 就停
-            a_[i]=a_[c];i=c;  // 下沉：孩子上移填空位
-        }
-        a_[i]=v;return best;  // 落位并返回最值
-    }
+    void push(int v);  // 插入：新元素上浮
+    int pop();         // 取出堆顶：末尾元素下沉
 };
 }

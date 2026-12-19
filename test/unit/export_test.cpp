@@ -1,6 +1,7 @@
 #include "io/ExportBundle.h"
 #include "io/TaskLoader.h"
 #include "structures/GraphEditor.h"
+#include <fstream>
 #include <iostream>
 #include <sstream>
 using namespace dagflow;

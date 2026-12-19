@@ -19,7 +19,7 @@ ScheduleResult prioritySchedule(const TaskGraph& g) {
         }
         if(q.size()>s.peak) s.peak=q.size();  // 更新就绪集合峰值
     }
-    if(s.count!=n || n==0) return {}; // Never expose a partial cyclic schedule.
+    if(s.count!=n || n==0) return {}; // 有环时不能把半截时间轴当结果交出去
     s.valid=true; return s;
 }
 namespace {

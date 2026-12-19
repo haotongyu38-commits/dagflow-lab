@@ -39,7 +39,7 @@ int menu() {
         if(!prompt("Choice: ",choice)||choice=="0") return 0;
         if(choice=="1") {
             if(!prompt("Tasks CSV: ",a)||!prompt("Dependencies CSV: ",b)) return 0;
-            if(load(a,b,g)) s={}; // Invalidate only after successful graph replacement.
+            if(load(a,b,g)) s={}; // 只有换图成功才清掉旧调度结果
         } else if(choice=="14") {
             if(!g.vertexCount()) {std::cout<<"Load a graph first\n";continue;}
             Time m;if(!prompt("Processors (1-8): ",a))return 0;
@@ -117,7 +117,7 @@ int menu() {
 int main(int argc,char** argv) {
     if(argc==2&&std::string(argv[1])=="--version") {std::cout<<"DagFlow Lab 0.1.0\n";return 0;}  // 只打版本号就退出
     if(argc==1) return menu();
-    // Non-interactive export for reproducible visualization and teaching demonstrations.
+    // 非交互导出：方便复现导出结果与教学演示
     if(argc==7&&std::string(argv[1])=="--export") {
         Time m;const std::string name=argv[5];Policy p=Policy::Priority;bool found=false;
         for(auto candidate:{Policy::Priority,Policy::FIFO,Policy::Shortest,Policy::Critical})

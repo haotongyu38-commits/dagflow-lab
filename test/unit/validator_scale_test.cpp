@@ -3,7 +3,7 @@
 #include <iostream>
 using namespace dagflow;
 int main() {
-    // Exercise the independent verifier at a scale that the old quadratic replay could not handle comfortably.
+    // 十万规模压校验器：旧的 O(n²) 重放跑不动这个量级
     std::string error;int verified=0;  // 统计已校验结果数
     for(auto shape:{Shape::Chain,Shape::Wide,Shape::Layered}) {  // 三种图形态
         auto g=generateDag(100000,shape,20261214);  // 十万任务随机图

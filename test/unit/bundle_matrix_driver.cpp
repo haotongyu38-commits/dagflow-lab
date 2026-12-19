@@ -1,5 +1,7 @@
 #include "io/ExportBundle.h"
 #include "io/TaskLoader.h"
+#include <algorithm>
+#include <fstream>
 #include <iostream>
 #include <numeric>
 #include <random>
