@@ -69,7 +69,7 @@ AOE:    理论工期=36 关键活动=7 关键路径 J01 J03 J06 J09 J12 J14 J15
 - 第 45 行是**重复边检测**，必须逐个后继比较，代价 O(outdeg(from))。所以"建图期望 O(n+e)"里每一对同源出边还要互相比较一次：**星形图**（一个源点连 n−1 条边）退化为 O(n²)。**这一点基准没有覆盖**：`Benchmark.cpp:14` 的 `wide` 形其实是 `0` 条边（`shape==Shape::Wide?0:...`），`layered` 形每点出度固定 3，所以测到的建图耗时主要由边数决定（1 万顶点：chain 9999 边 → 0.59 ms，layered 29904 边 → 1.21 ms，与边数近似线性）。报告里若要说"建图是 O(n+e)"，须限定"在出度有界的图上"，并把星形列为已知最坏情形。
 - 第 46 行是**头插**：新边的 `next` 指向旧表头，然后表头改指新边。这样单次插入 O(1)，代价是**后继遍历顺序与插入顺序相反**。CSV 中 `J01,J03` 先出现、`J01,J04` 后出现，打印出来是 `J01 -> J04 J03`（真实输出可验证）。全项目有三处代码显式处理这个反转：
   - `GraphEditor.cpp:41-54`：重建图时先收集目标再**倒序**回插，保持遍历顺序不变；
-  - `ExportBundle.cpp:19-21`：写 deps.csv 时用 `rbegin/rend` 倒序输出，保证导出再导入是同构的；
+  - `ExportBundle.cpp:39-46`：写 deps.csv 时用 `rbegin/rend` 倒序输出，保证导出再导入是同构的；
   - Kahn 的拓扑序因此也受此影响（见 §3 的 trace）。
 - 第 47 行维护入度，是后续"入度表"功能与 Kahn 的零入度判断的唯一数据来源，**只有这一条写路径**，不会出现入度与边数不一致。
 
@@ -96,32 +96,35 @@ AOE:    理论工期=36 关键活动=7 关键路径 J01 J03 J06 J09 J12 J14 J15
 ### 1.4 容量/语义校验集中在 `addTask`
 
 ```cpp
-62:         if (n_ == vc_ || !validTaskText(t.id) || !validTaskText(t.name) || t.duration < 1 || t.duration > 20 || t.priority < 1 || t.priority > 10 || findTask(t.id) != -1) return false;
-63:         const auto slot = idSlot(t.id);
-64:         vertices_[n_].task = t; ids_[slot] = ++n_; return true;
+// src/structures/src/TaskGraph.cpp
+38:     if (n_ == vc_ || !validTaskText(t.id) || !validTaskText(t.name) || t.duration < 1 || t.duration > 20 || t.priority < 1 || t.priority > 10 || findTask(t.id) != -1) return false;
+39:     const auto slot = idSlot(t.id);
+40:     vertices_[n_].task = t; ids_[slot] = ++n_; return true;  // 存任务并写入下标+1
 ```
 
-- 第 62 行把"容量、文本合法性（非空白、无裸换行、严格 UTF-8）、时长 1–20、优先级 1–10、编号唯一"一次判完。任何一条不满足都返回 false 且**不修改任何状态**，这使 `loadTasks` 能实现"失败保留旧图"的事务语义（先往新图 `next` 里建，全部成功才 `graph.swap(next)`）。
-- 第 63–64 行顺序不能颠倒：必须先算 `slot` 再改 `n_`，因为 `idSlot` 的探测终止依赖"槽为空"，此时新顶点还没入索引。`ids_[slot] = ++n_` 一个表达式同时写入 `index+1` 并推进游标。
+- 第 38 行（TaskGraph.cpp）把"容量、文本合法性（非空白、无裸换行、严格 UTF-8）、时长 1–20、优先级 1–10、编号唯一"一次判完。任何一条不满足都返回 false 且**不修改任何状态**，这使 `loadTasks` 能实现"失败保留旧图"的事务语义（先往新图 `next` 里建，全部成功才 `graph.swap(next)`）。
+- 第 39–40 行（TaskGraph.cpp）顺序不能颠倒：必须先算 `slot` 再改 `n_`，因为 `idSlot` 的探测终止依赖"槽为空"，此时新顶点还没入索引。`ids_[slot] = ++n_` 一个表达式同时写入 `index+1` 并推进游标。
 
 ---
 
 ## 2. CircularQueue：自实现循环队列
 
 ```cpp
-7:     int capacity_, head_=0, tail_=0, size_=0;
-15:     bool enqueue(int v) noexcept {
-16:         if(size_==capacity_) return false;                  // 满：报错而不覆盖
-17:         data_[tail_]=v; if(++tail_==capacity_) tail_=0; ++size_; return true;
-18:     }
-19:     bool dequeue(int& v) noexcept {
-20:         if(empty()) return false;
-21:         v=data_[head_]; if(++head_==capacity_) head_=0; --size_; return true;
-22:     }
+// src/structures/include/CircularQueue.h
+8:     int capacity_, head_=0, tail_=0, size_=0;  // 队头/队尾下标与元素数
+// src/structures/src/CircularQueue.cpp
+9: bool CircularQueue::enqueue(int v) noexcept {
+10:     if(size_==capacity_) return false;  // 队满拒绝入队
+11:     data_[tail_]=v; if(++tail_==capacity_) tail_=0; ++size_; return true;  // 队尾写到头则回绕
+12: }
+13: bool CircularQueue::dequeue(int& v) noexcept {
+14:     if(empty()) return false;  // 队空无元素可出
+15:     v=data_[head_]; if(++head_==capacity_) head_=0; --size_; return true;  // 队头移出后回绕
+16: }
 ```
 
 - **用 `size_` 而不是"留一个空位"区分队满队空**。这是循环队列最容易出错的地方：`head_==tail_` 既可能是空也可能是满，所以要么牺牲一个槽位，要么额外维护计数。这里选计数，好处是容量 `n` 能装 `n` 个元素（Kahn 中最多同时入队 n 个，正好够用，见 `TopologicalSort.cpp:8`）。
-- 第 17、21 行的 `if(++tail_==capacity_) tail_=0` 是环形回绕：先自增再判等，比 `tail_=(tail_+1)%capacity_` 少一次除法。
+- 第 11、15 行（CircularQueue.cpp）的 `if(++tail_==capacity_) tail_=0` 是环形回绕：先自增再判等，比 `tail_=(tail_+1)%capacity_` 少一次除法。
 - `noexcept` + 返回 `bool` 而不是抛异常：队列溢出在 Kahn 里**逻辑上不可能发生**（每顶点入队一次），真发生了用返回值暴露比抛异常更适合教学演示与嵌入式风格。
 - 复杂度：入队/出队均摊 O(1)，空间 O(capacity)。
 
@@ -130,20 +133,21 @@ AOE:    理论工期=36 关键活动=7 关键路径 J01 J03 J06 J09 J12 J14 J15
 ## 3. Kahn 拓扑排序：逐行
 
 ```cpp
+// src/algorithms/src/TopologicalSort.cpp
 4: TopologyResult topologicalSort(const TaskGraph& g) {
 5:     const int n=g.vertexCount();
-6:     TopologyResult r; r.order=std::make_unique<int[]>(n);
-7:     auto degree=std::make_unique<int[]>(n);
-8:     CircularQueue q(n);
-9:     for(int i=0;i<n;++i) { degree[i]=g.inDegree(i); if(degree[i]==0) q.enqueue(i); }
-10:    int u;
-11:    while(q.dequeue(u)) {
-12:        r.order[r.count++]=u;
-13:        for(int j=g.firstEdge(u);j!=-1;j=g.nextEdge(j)) {
-14:            const int v=g.edgeTo(j); if(--degree[v]==0) q.enqueue(v);
-15:        }
-16:    }
-17:    r.acyclic=r.count==n; return r;
+6:     TopologyResult r; r.order=std::make_unique<int[]>(n);  // 结果数组按出队顺序填
+7:     auto degree=std::make_unique<int[]>(n);  // 入度副本，不改原图
+8:     CircularQueue q(n);  // 自实现循环队列
+9:     for(int i=0;i<n;++i) { degree[i]=g.inDegree(i); if(degree[i]==0) q.enqueue(i); }  // 零入度先入队
+10:     int u;
+11:     while(q.dequeue(u)) {  // 队列空即全部排完
+12:         r.order[r.count++]=u;  // 出队即写入拓扑序
+13:         for(int j=g.firstEdge(u);j!=-1;j=g.nextEdge(j)) {  // 遍历 u 的所有出边
+14:             const int v=g.edgeTo(j); if(--degree[v]==0) q.enqueue(v);  // 入度降到 0 才入队
+15:         }
+16:     }
+17:     r.acyclic=r.count==n; return r;  // 个数等于总数才算无环
 18: }
 ```
 
@@ -179,35 +183,36 @@ AOE:    理论工期=36 关键活动=7 关键路径 J01 J03 J06 J09 J12 J14 J15
 ## 4. cyclePath：三色迭代 DFS 还原具体环
 
 ```cpp
-6: inline std::vector<int> cyclePath(const TaskGraph& g) {
-7:     const int n=g.vertexCount();
-8:     struct Frame {int u,edge;};
-9:     std::vector<unsigned char> color(n,0);std::vector<int> position(n,-1);std::vector<Frame> stack;
-10:    for(int root=0;root<n;++root) {
-11:        if(color[root]) continue;
-12:        color[root]=1;position[root]=0;stack.push_back({root,g.firstEdge(root)});
-13:        while(!stack.empty()) {
-14:            auto& f=stack.back();
-15:            if(f.edge==-1) {color[f.u]=2;position[f.u]=-1;stack.pop_back();continue;}
-16:            const int v=g.edgeTo(f.edge);f.edge=g.nextEdge(f.edge);
-17:            if(color[v]==1) {
-18:                std::vector<int> path;for(std::size_t i=static_cast<std::size_t>(position[v]);i<stack.size();++i) path.push_back(stack[i].u);
-19:                path.push_back(v);return path;
-20:            }
-21:            if(!color[v]) {color[v]=1;position[v]=static_cast<int>(stack.size());stack.push_back({v,g.firstEdge(v)});}
-22:        }
-23:    }
-24:    return {};
-25: }
+// src/algorithms/src/CyclePath.cpp
+4: std::vector<int> cyclePath(const TaskGraph& g) {
+5:     const int n=g.vertexCount();
+6:     struct Frame {int u,edge;};  // 栈帧：当前顶点与还要检查的出边
+7:     std::vector<unsigned char> color(n,0);std::vector<int> position(n,-1);std::vector<Frame> stack;  // 0 白 1 灰 2 黑
+8:     for(int root=0;root<n;++root) {  // 逐个未访问点作根
+9:         if(color[root]) continue;
+10:         color[root]=1;position[root]=0;stack.push_back({root,g.firstEdge(root)});  // 入栈并染灰
+11:         while(!stack.empty()) {
+12:             auto& f=stack.back();  // 取栈顶帧，代替递归
+13:             if(f.edge==-1) {color[f.u]=2;position[f.u]=-1;stack.pop_back();continue;}  // 边看完就染黑出栈
+14:             const int v=g.edgeTo(f.edge);f.edge=g.nextEdge(f.edge);  // 先取终点再推进游标
+15:             if(color[v]==1) {  // 指向灰色顶点即有环
+16:                 std::vector<int> path;for(std::size_t i=static_cast<std::size_t>(position[v]);i<stack.size();++i) path.push_back(stack[i].u);
+17:                 path.push_back(v);return path;  // 再补一次 v 首尾闭合
+18:             }
+19:             if(!color[v]) {color[v]=1;position[v]=static_cast<int>(stack.size());stack.push_back({v,g.firstEdge(v)});}  // 白色则压栈
+20:         }
+21:     }
+22:     return {};  // 遍历完无环
+23: }
 ```
 
-- **第 9 行**：`color` 0=白（未访问）1=灰（在当前 DFS 栈上）2=黑（子树已完成）；`position[v]` 是 v 在栈里的下标，用来 O(1) 截取环；`Frame` 保存"当前顶点 + 下一条待扫的边"，用显式栈模拟递归。
-- **为什么要迭代**：任务链可达上万（`data` 与基准里的 chain 形 10000 顶点），递归 DFS 会爆栈。第 15 行的 `else` 分支（子树扫完才弹栈并染黑）正是递归回溯的手写展开。
-- **第 12 行**：外层 root 循环保证非连通/多起点图也能全覆盖；`position[root]=0` 因为压栈后它就是栈底。
-- **第 16 行**：**先取边再推进游标**，这样从 `f.edge` 读到的 `to` 与后续推进互不干扰。`f` 是 `stack.back()` 的引用，但 `f.edge` 的修改在 `stack.push_back` 之前完成（第 21 行才 push，可能引起 vector 重分配使 `f` 悬空），所以**任何使用 `f` 之后到 push 之间都不能再碰 `f`** ——第 21 行的写法遵守了这条纪律。
-- **第 17–20 行**：`color[v]==1` 说明 v 是当前栈上的祖先，边 (u,v) 是**回边**，环就是"栈中 v 到栈顶"这一段再加回 v。第 18 行从 `position[v]` 截到栈顶，第 19 行把 v 再补一次形成闭环（`J01 → J03 → J01`），便于打印可读。
-- **第 21 行**：只有白点才深入。黑点（已完成子树）直接跳过——这是 DFS 正确性的关键，黑点意味着不存在通往当前栈的环。自环 `i → i` 也走第 17 行分支，得到 `[i, i]`。
-- **第 24 行**：遍历完仍无回边 ⇒ 无环，返回空 vector，调用方（`main.cpp:26`）只在 `!acyclic` 时才调用它，因此正常路径不会白跑这一遍。
+- **第 7 行**（CyclePath.cpp）：`color` 0=白（未访问）1=灰（在当前 DFS 栈上）2=黑（子树已完成）；`position[v]` 是 v 在栈里的下标，用来 O(1) 截取环；`Frame` 保存"当前顶点 + 下一条待扫的边"，用显式栈模拟递归。
+- **为什么要迭代**：任务链可达上万（`data` 与基准里的 chain 形 10000 顶点），递归 DFS 会爆栈。第 13 行（CyclePath.cpp）的 `if` 分支（子树扫完才弹栈并染黑）正是递归回溯的手写展开。
+- **第 10 行**（CyclePath.cpp）：外层 root 循环保证非连通/多起点图也能全覆盖；`position[root]=0` 因为压栈后它就是栈底。
+- **第 14 行**（CyclePath.cpp）：**先取边再推进游标**，这样从 `f.edge` 读到的 `to` 与后续推进互不干扰。`f` 是 `stack.back()` 的引用，但 `f.edge` 的修改在 `stack.push_back` 之前完成（第 19 行才 push，可能引起 vector 重分配使 `f` 悬空），所以**任何使用 `f` 之后到 push 之间都不能再碰 `f`** ——第 19 行的写法遵守了这条纪律。
+- **第 15–18 行**（CyclePath.cpp）：`color[v]==1` 说明 v 是当前栈上的祖先，边 (u,v) 是**回边**，环就是"栈中 v 到栈顶"这一段再加回 v。第 16 行从 `position[v]` 截到栈顶，第 17 行把 v 再补一次形成闭环（`J01 → J03 → J01`），便于打印可读。
+- **第 19 行**（CyclePath.cpp）：只有白点才深入。黑点（已完成子树）直接跳过——这是 DFS 正确性的关键，黑点意味着不存在通往当前栈的环。自环 `i → i` 也走第 15 行分支，得到 `[i, i]`。
+- **第 22 行**（CyclePath.cpp）：遍历完仍无回边 ⇒ 无环，返回空 vector，调用方（`main.cpp:26`）只在 `!acyclic` 时才调用它，因此正常路径不会白跑这一遍。
 
 复杂度 **O(n+e)**（每个顶点入栈一次、每条边扫一次），空间 O(n)。
 
@@ -218,50 +223,62 @@ AOE:    理论工期=36 关键活动=7 关键路径 J01 J03 J06 J09 J12 J14 J15
 ### 5.1 OrderedList 本体
 
 ```cpp
-4: // Worst-ranked at the front; best-ranked at the back.
-5: class OrderedList {
-9:     std::unique_ptr<int[]> items_;
-10:    int size_=0;
-14:    void push(int v) {
-15:        if(size_==g_.vertexCount()) throw std::logic_error("ready list full");
-16:        int i=size_;
-17:        while(i>0 && better(items_[i-1],v)) { items_[i]=items_[i-1]; --i; }
-18:        items_[i]=v; ++size_;
-19:    }
-20:    int pop() {
-21:        if(!size_) throw std::logic_error("ready list empty");
-22:        return items_[--size_];
-23:    }
+// src/structures/include/OrderedList.h
+5:     // 有序线性表：最左最差、最右最优，取出最优是 O(1)
+6:     class OrderedList
+10:         std::unique_ptr<int[]> items_;  // 定长数组，最右最优
+11:         int size_ = 0;
+// src/structures/src/OrderedList.cpp
+6:     void OrderedList::push(int v)
+7:     {
+8:         if (size_ == g_.vertexCount())  // 表满则拒绝插入
+9:             throw std::logic_error("ready list full");
+10:         int i = size_;  // 从尾部空位开始挪
+11:         while (i > 0 && better(items_[i - 1], v))  // 前一个更优就让位
+12:         {
+13:             items_[i] = items_[i - 1];  // 更优元素右移一格
+14:             --i;
+15:         }
+16:         items_[i] = v;  // 空位填入新元素
+17:         ++size_;
+18:     }
+19:     int OrderedList::pop()
+20:     {
+21:         if (!size_)  // 空表不能取
+22:             throw std::logic_error("ready list empty");
+23:         return items_[--size_];  // 最右最优，O(1) 取出
+24:     }
 ```
 
 - **布局约定**：`items_[0]` 是**最差**、`items_[size_-1]` 是**最好**（`better` 为真表示前者更优）。
-- **第 17 行**：从尾部往前扫，凡是"比 v 更好"的元素依次**整体后移一格**，直到遇到不比 v 好的元素，v 落在它后面。插入完成后数组仍保持"差 → 好"有序。因为 `better` 在 `ReadyOrder` 里是**全序**（见 §7），插入位置唯一，所以表内不存在并列顺序问题。
-- **第 18 行**：`items_[i]=v; ++size_;` 是先写后自增，`i` 是最终落点，中间靠第 17 行的搬移腾出空位。
-- **第 20–23 行**：`pop` 直接取尾部并 `--size_`，**O(1)**。这就是这个设计的目的：**把代价从"取出"转移到"插入"**。取出是每次调度必经的一步（n 次），插入也只 n 次，但取出常被放在时间关键路径上；更重要的是，与堆对比教学时，这个 O(1) 取出正好暴露"只看取最值耗时堆会输"（见 §6.3）。
+- **第 11–15 行**（OrderedList.cpp）：从尾部往前扫，凡是"比 v 更好"的元素依次**整体后移一格**，直到遇到不比 v 好的元素，v 落在它后面。插入完成后数组仍保持"差 → 好"有序。因为 `better` 在 `ReadyOrder` 里是**全序**（见 §7），插入位置唯一，所以表内不存在并列顺序问题。
+- **第 16–17 行**（OrderedList.cpp）：`items_[i] = v;` 与 `++size_;` 是先写后自增，`i` 是最终落点，中间靠第 11–15 行的搬移腾出空位。
+- **第 19–24 行**（OrderedList.cpp）：`pop` 直接取尾部并 `--size_`，**O(1)**。这就是这个设计的目的：**把代价从"取出"转移到"插入"**。取出是每次调度必经的一步（n 次），插入也只 n 次，但取出常被放在时间关键路径上；更重要的是，与堆对比教学时，这个 O(1) 取出正好暴露"只看取最值耗时堆会输"（见 §6.3）。
 - 容量按 `vertexCount()` 预留，就绪队列装不下第二个同顶点（每顶点只入队一次），全项目一致。
 
 ### 5.2 prioritySchedule 主循环
 
 ```cpp
+// src/algorithms/src/PriorityScheduler.cpp
 5: ScheduleResult prioritySchedule(const TaskGraph& g) {
 6:     ScheduleResult s; int n=g.vertexCount();
-7:     s.rows=std::make_unique<ScheduledTask[]>(n);
-8:     auto degree=std::make_unique<int[]>(n);
-9:     auto ready=std::make_unique<Time[]>(n);
-10:    OrderedList q(g);
-11:    for(int i=0;i<n;++i) { degree[i]=g.inDegree(i); if(!degree[i]) q.push(i); }
-12:    s.peak=q.size();
-13:    while(q.size()) {
-14:        int u=q.pop(); Time start=s.makespan, finish=start+g.task(u).duration;
-15:        s.rows[s.count++]={u,ready[u],start,finish};
-16:        s.totalWait+=start-ready[u]; s.makespan=finish;
-17:        for(int e=g.firstEdge(u);e!=-1;e=g.nextEdge(e)) {
-18:            int v=g.edgeTo(e); if(--degree[v]==0) { ready[v]=finish; q.push(v); }
-19:        }
-20:        if(q.size()>s.peak) s.peak=q.size();
-21:    }
-22:    if(s.count!=n || n==0) return {}; // Never expose a partial cyclic schedule.
-23:    s.valid=true; return s;
+7:     s.rows=std::make_unique<ScheduledTask[]>(n);  // 每个任务预留一行
+8:     auto degree=std::make_unique<int[]>(n);  // 入度副本，不改原图
+9:     auto ready=std::make_unique<Time[]>(n);  // 最早可开始时刻
+10:     OrderedList q(g);  // 有序线性表作就绪集合
+11:     for(int i=0;i<n;++i) { degree[i]=g.inDegree(i); if(!degree[i]) q.push(i); }  // 入度为零就先入就绪集合
+12:     s.peak=q.size();  // 初始就绪数计入峰值
+13:     while(q.size()) {  // 就绪集合空即结束
+14:         int u=q.pop(); Time start=s.makespan, finish=start+g.task(u).duration;  // 取优先级最高者，机器不空闲
+15:         s.rows[s.count++]={u,ready[u],start,finish};  // 记录一行调度时序
+16:         s.totalWait+=start-ready[u]; s.makespan=finish;  // 等待=开始-就绪；推进总工期
+17:         for(int e=g.firstEdge(u);e!=-1;e=g.nextEdge(e)) {
+18:             int v=g.edgeTo(e); if(--degree[v]==0) { ready[v]=finish; q.push(v); }  // 入度降到零才就绪
+19:         }
+20:         if(q.size()>s.peak) s.peak=q.size();  // 更新就绪集合峰值
+21:     }
+22:     if(s.count!=n || n==0) return {}; // 有环时不能把半截时间轴当结果交出去
+23:     s.valid=true; return s;
 24: }
 ```
 
@@ -291,41 +308,57 @@ t=18 就绪{J07(p2),J06(p4),J05(p5)} → J07      J07[18,21]
 ## 6. MinHeap：自实现小顶堆
 
 ```cpp
-9:     bool better(int a,int b) const { return order_.better(g_,a,b); }
-13:    void push(int v) {
-14:        if(n_==g_.vertexCount()) throw std::logic_error("heap full");
-15:        int i=n_++;
-16:        while(i>0 && better(v,a_[(i-1)/2])) {a_[i]=a_[(i-1)/2];i=(i-1)/2;}
-17:        a_[i]=v;
-18:    }
-19:    int pop() {
-20:        if(!n_) throw std::logic_error("heap empty");
-21:        const int best=a_[0],v=a_[--n_];
-22:        if(!n_) return best;
-23:        int i=0;
-24:        while(i<n_/2) {
-25:            int c=2*i+1;
-26:            if(c+1<n_ && better(a_[c+1],a_[c])) ++c;
-27:            if(!better(a_[c],v)) break;
-28:            a_[i]=a_[c];i=c;
-29:        }
-30:        a_[i]=v;return best;
-31:    }
+// src/structures/include/MinHeap.h
+10:     bool better(int a,int b) const { return order_.better(g_,a,b); }
+// src/structures/src/MinHeap.cpp
+6:     void MinHeap::push(int v)
+7:     {
+8:         if (n_ == g_.vertexCount())
+9:             throw std::logic_error("heap full"); // 容量等于顶点数
+10:         int i = n_++;                            // i 是新元素落点
+11:         while (i > 0 && better(v, a_[(i - 1) / 2]))
+12:         {
+13:             a_[i] = a_[(i - 1) / 2];
+14:             i = (i - 1) / 2;
+15:         }          // 上浮：父节点下拉填空位
+16:         a_[i] = v; // 落到最终位置
+17:     }
+18:     int MinHeap::pop()
+19:     {
+20:         if (!n_)
+21:             throw std::logic_error("heap empty"); // 空堆不能取
+22:         const int best = a_[0], v = a_[--n_];     // 堆顶最优，末尾顶上
+23:         if (!n_)
+24:             return best; // 只剩一个直接返回
+25:         int i = 0;
+26:         while (i < n_ / 2)
+27:         {                      // i<n_/2 即还有孩子
+28:             int c = 2 * i + 1; // 左孩子下标
+29:             if (c + 1 < n_ && better(a_[c + 1], a_[c]))
+30:                 ++c; // 取更优的孩子
+31:             if (!better(a_[c], v))
+32:                 break; // 孩子不如 v 就停
+33:             a_[i] = a_[c];
+34:             i = c; // 下沉：孩子上移填空位
+35:         }
+36:         a_[i] = v;
+37:         return best; // 落位并返回最值
+38:     }
 ```
 
 ### 6.1 push：上浮（sift-up）
 
-- **第 15 行**：`int i=n_++` 先取"新元素要放的位置"再自增，所以 `i` 是新元素的下标，`n_` 已更新。随后第 16 行是"挖坑法"：不必每次真交换，先把父节点**下拉**到空位 `a_[i]`，自己一路向上，最后第 17 行一次性落位 —— 一次赋值 vs 三次赋值。
-- **第 16 行条件**：`i>0` 保证不越过根；`better(v, a_[(i-1)/2])` 是"新元素比父更优"。`(i-1)/2` 是二叉堆的父下标公式（整数除法向下取整），对 0-based 数组正确：孩子 1,2 → 父 0；3,4 → 父 1。
+- **第 10 行**（MinHeap.cpp）：`int i=n_++` 先取"新元素要放的位置"再自增，所以 `i` 是新元素的下标，`n_` 已更新。随后第 11–15 行是"挖坑法"：不必每次真交换，先把父节点**下拉**到空位 `a_[i]`，自己一路向上，最后第 16 行一次性落位 —— 一次赋值 vs 三次赋值。
+- **第 11 行条件**（MinHeap.cpp）：`i>0` 保证不越过根；`better(v, a_[(i-1)/2])` 是"新元素比父更优"。`(i-1)/2` 是二叉堆的父下标公式（整数除法向下取整），对 0-based 数组正确：孩子 1,2 → 父 0；3,4 → 父 1。
 - 每次上浮最多 `⌊log2(n+1)⌋` 层，所以 **push O(log n)**。
 
 ### 6.2 pop：下沉（sift-down）
 
-- **第 21 行**：`best=a_[0]` 记下堆顶；`v=a_[--n_]` **先自减再把原尾部元素取出来**——尾部元素被"提"到根位置去下沉，同时堆的有效区间缩到 `[0, n_)`，等价于删掉了原堆顶。`if(!n_) return best` 处理"原来只有 1 个元素"的边界（此时 `v` 就是刚弹出的 `best`，不能往下沉）。
-- **第 24 行 `while(i<n_/2)`**：`i < n_/2` 恰好等价于"i 有孩子"。推导：i 是内部节点 ⟺ `2i+1 < n_` ⟺ `i < (n_-1)/2`，整数意义下即 `i < n_/2`。所以这个条件是**叶子直接跳出**的剪枝，比每轮再判 `c<n_` 少一次比较。
-- **第 25–26 行**：`c=2*i+1` 是左孩子；`if(c+1<n_ && better(a_[c+1],a_[c])) ++c;` 在有右孩子且**右孩子更优**时右移，从而 `c` 始终指向**更优的那个孩子**——小顶堆必须与更小的孩子交换，否则换上来的父节点仍大于另一个孩子，堆序被破坏。
-- **第 27–28 行**：如果孩子都不比 `v` 优，`v` 就该停在这里，`break`；否则把孩子上提到 `i`，自己继续往下。同样是挖坑法，第 30 行一次性落位。
-- **叶子边界**：`2i+1` 可能 ≥ n_ 只在 `i >= n_/2` 时发生，而那时已经跳出循环，所以第 25 行不需要下界检查。
+- **第 22 行**（MinHeap.cpp）：`best=a_[0]` 记下堆顶；`v=a_[--n_]` **先自减再把原尾部元素取出来**——尾部元素被"提"到根位置去下沉，同时堆的有效区间缩到 `[0, n_)`，等价于删掉了原堆顶。`if(!n_) return best` 处理"原来只有 1 个元素"的边界（此时 `v` 就是刚弹出的 `best`，不能往下沉）。
+- **第 26 行 `while(i<n_/2)`**：`i < n_/2` 恰好等价于"i 有孩子"。推导：i 是内部节点 ⟺ `2i+1 < n_` ⟺ `i < (n_-1)/2`，整数意义下即 `i < n_/2`。所以这个条件是**叶子直接跳出**的剪枝，比每轮再判 `c<n_` 少一次比较。
+- **第 28–30 行**（MinHeap.cpp）：`c=2*i+1` 是左孩子；`if(c+1<n_ && better(a_[c+1],a_[c])) ++c;` 在有右孩子且**右孩子更优**时右移，从而 `c` 始终指向**更优的那个孩子**——小顶堆必须与更小的孩子交换，否则换上来的父节点仍大于另一个孩子，堆序被破坏。
+- **第 31–34 行**：如果孩子都不比 `v` 优，`v` 就该停在这里，`break`；否则把孩子上提到 `i`，自己继续往下。同样是挖坑法，第 36 行一次性落位。
+- **叶子边界**：`2i+1` 可能 ≥ n_ 只在 `i >= n_/2` 时发生，而那时已经跳出循环，所以第 28 行不需要下界检查。
 
 复杂度：**O(log n)** push/pop，`size()`/比较器 `better` 都是 O(1) 常数时间字段读取。
 
@@ -360,29 +393,32 @@ if(!equalSchedules(advancedSchedule(warm,1,false),advancedSchedule(warm,1,true))
 ## 7. ReadyOrder：四种策略的比较键与"全序"要求
 
 ```cpp
-16: struct ReadyOrder {
-17:     Policy policy=Policy::Priority;
-18:     const std::int64_t* ready=nullptr;
-19:     const std::int64_t* rank=nullptr;
-20:     bool better(const TaskGraph& g,int a,int b) const {
-21:         if(policy==Policy::FIFO && ready[a]!=ready[b]) return ready[a]<ready[b];
-22:         if(policy==Policy::Shortest && g.task(a).duration!=g.task(b).duration) return g.task(a).duration<g.task(b).duration;
-23:         if(policy==Policy::Critical && rank[a]!=rank[b]) return rank[a]>rank[b];
-24:         if(policy==Policy::Priority && g.task(a).priority!=g.task(b).priority) return g.task(a).priority<g.task(b).priority;
-25:         return a<b;
-26:     }
-27: };
+// src/structures/include/ReadyOrder.h
+9: struct ReadyOrder {
+10:     Policy policy=Policy::Priority;
+11:     const std::int64_t* ready=nullptr;  // 就绪时间表，FIFO 用
+12:     const std::int64_t* rank=nullptr;  // 尾秩表，Critical 用
+13:     bool better(const TaskGraph& g,int a,int b) const;  // a 是否比 b 更该先做
+14: };
+// src/structures/src/ReadyOrder.cpp
+13: bool ReadyOrder::better(const TaskGraph& g,int a,int b) const {
+14:     if(policy==Policy::FIFO && ready[a]!=ready[b]) return ready[a]<ready[b];  // 就绪早者更优
+15:     if(policy==Policy::Shortest && g.task(a).duration!=g.task(b).duration) return g.task(a).duration<g.task(b).duration;
+16:     if(policy==Policy::Critical && rank[a]!=rank[b]) return rank[a]>rank[b];  // 尾秩大者更优
+17:     if(policy==Policy::Priority && g.task(a).priority!=g.task(b).priority) return g.task(a).priority<g.task(b).priority;
+18:     return a<b;  // 兜底保证严格全序
+19: }
 ```
 
-- **第 21 行 FIFO**：用 `ready[]`（就绪时刻）升序当键。同一时刻批量就绪的任务 `ready` 相同，落到第 25 行按**顶点下标**（即原始输入顺序）定序。这是**有意为之的确定性选择**，而不是"严格入队序"：真正的入队序取决于 `--degree[v]==0` 的触发顺序（也就是前驱完成处理顺序），虽然也能得到确定结果，但难与"原始输入顺序"这条项目规则对应上，也难以在文档中复现。**报告里必须写明 FIFO 实际语义是"就绪时刻优先，同刻按下标"**，否则属于把实现说成教科书 FIFO。
-- **第 22 行 Shortest**：最短任务优先（SJF 式）。注释说的"键在入队前固定"很关键：`duration` 是静态属性，入队后不会变。
-- **第 23 行 Critical**：`rank` 是**尾路径长度**（见 §10），这里取**大者优先**，让"剩余最长路径"的任务先上，这就是 list scheduling 里经典的 HLFET / critical-path 启发式。
-- **第 24 行 Priority**：优先级**小值优先**（1 最高），同值由第 25 行按输入顺序 —— 直接落实"同优先级按原始输入顺序"。
-- **第 25 行**是**兜底的平局裁决**，把四种策略都变成**严格全序**：对任意 a≠b，`better(a,b)` 与 `better(b,a)` 恰有一个为真。这件事被两个实现同时依赖：
+- **第 14 行 FIFO**（ReadyOrder.cpp）：用 `ready[]`（就绪时刻）升序当键。同一时刻批量就绪的任务 `ready` 相同，落到第 18 行按**顶点下标**（即原始输入顺序）定序。这是**有意为之的确定性选择**，而不是"严格入队序"：真正的入队序取决于 `--degree[v]==0` 的触发顺序（也就是前驱完成处理顺序），虽然也能得到确定结果，但难与"原始输入顺序"这条项目规则对应上，也难以在文档中复现。**报告里必须写明 FIFO 实际语义是"就绪时刻优先，同刻按下标"**，否则属于把实现说成教科书 FIFO。
+- **第 15 行 Shortest**：最短任务优先（SJF 式）。注释说的"键在入队前固定"很关键：`duration` 是静态属性，入队后不会变。
+- **第 16 行 Critical**：`rank` 是**尾路径长度**（见 §10），这里取**大者优先**，让"剩余最长路径"的任务先上，这就是 list scheduling 里经典的 HLFET / critical-path 启发式。
+- **第 17 行 Priority**：优先级**小值优先**（1 最高），同值由第 18 行按输入顺序 —— 直接落实"同优先级按原始输入顺序"。
+- **第 18 行**是**兜底的平局裁决**，把四种策略都变成**严格全序**：对任意 a≠b，`better(a,b)` 与 `better(b,a)` 恰有一个为真。这件事被两个实现同时依赖：
   - `OrderedList::push`（§5.1）必须有唯一插入位置；
   - `MinHeap` 必须有唯一堆顶，并且**堆的内部形状不影响取出顺序**，堆与有序表结果才可能逐字段相同（§6.3 的断言）。
-- **陷阱（重要）**：键必须在**入队时已固定**，且不能在排队期间变化。`ready` 在入队时刻被赋值、之后不再改；`duration/priority` 是静态字段；`rank` 在调度前一次性算完。如果有人把"已等待时长"之类会随时间增长的量当键，比较器就不再是稳定全序，堆和有序表会给出**不同**结果，`equalSchedules` 会立刻报 `benchmark mismatch`。`ReadyOrder` 顶部的注释 `Keys are fixed before a task enters the queue and never change while queued.` 就是这个不变量的书面形式。
-- `rank.get()` 只有在 `Critical` 策略下才非空：`simulate` 第 52–54 行先算 `bottomRanks`，为空（有环）则直接返回失败，避免 `better` 里解引用空指针。
+- **陷阱（重要）**：键必须在**入队时已固定**，且不能在排队期间变化。`ready` 在入队时刻被赋值、之后不再改；`duration/priority` 是静态字段；`rank` 在调度前一次性算完。如果有人把"已等待时长"之类会随时间增长的量当键，比较器就不再是稳定全序，堆和有序表会给出**不同**结果，`equalSchedules` 会立刻报 `benchmark mismatch`。`ReadyOrder` 顶部的注释 `比较依据在任务入队前就固定，排队期间不再变化`（`ReadyOrder.h` 第 8 行）就是这个不变量的书面形式。
+- `rank.get()` 只有在 `Critical` 策略下才非空：`simulate` 第 44–46 行（AdvancedScheduler.cpp）先算 `bottomRanks`，为空（有环）则直接返回失败，避免 `better` 里解引用空指针。
 
 ---
 
@@ -391,31 +427,38 @@ if(!equalSchedules(advancedSchedule(warm,1,false),advancedSchedule(warm,1,true))
 ### 8.1 建模：为什么要把顶点拆成两个事件
 
 ```cpp
-138:        // Explicit AOE graph: source=2*n, sink=2*n+1; task i is edge 2*i -> 2*i+1.
-139:        const int source = 2 * n, sink = source + 1, N = sink + 1;
-140:        struct Arc { int to, next, weight, task; };
-144:        auto head = std::make_unique<int[]>(N);
-145:        auto edges = std::make_unique<Arc[]>(3 * n + g.edgeCount());
-151:        for (int i = 0; i < n; ++i)
-152:        {
-153:            add(2 * i, 2 * i + 1, g.task(i).duration, i);      // 任务边：带权 = 工期
-154:            if (!g.inDegree(i)) add(source, 2 * i, 0, -1);      // 起点 → 零权
-156:            if (g.firstEdge(i) == -1) add(2 * i + 1, sink, 0, -1); // 终点 → 零权
-158:            for (int e = g.firstEdge(i); e != -1; e = g.nextEdge(e))
-159:                add(2 * i + 1, 2 * g.edgeTo(e), 0, -1);         // 依赖边：i 结束 → j 开始，零权
-160:        }
+// src/algorithms/src/AdvancedScheduler.cpp
+122:         // 显式建 AOE 图：超级源 2n、超级汇 2n+1，任务 i 是边 2i -> 2i+1
+123:         const int source = 2 * n, sink = source + 1, N = sink + 1;
+124:         struct Arc
+125:         {
+126:             int to, next, weight, task;
+127:         };
+128:         auto head = std::make_unique<int[]>(N);
+129:         auto edges = std::make_unique<Arc[]>(3 * n + g.edgeCount());
+135:         for (int i = 0; i < n; ++i)
+136:         {
+137:             add(2 * i, 2 * i + 1, g.task(i).duration, i);  // 任务边以工期为权
+138:             if (!g.inDegree(i))
+139:                 add(source, 2 * i, 0, -1);
+140:             if (g.firstEdge(i) == -1)
+141:                 add(2 * i + 1, sink, 0, -1);
+142:             for (int e = g.firstEdge(i); e != -1; e = g.nextEdge(e))
+143:                 add(2 * i + 1, 2 * g.edgeTo(e), 0, -1);  // 依赖边权为 0
+144:         }
 ```
 
 - **AOE（Activity On Edge）的语义**：边=活动（耗时），顶点=事件（"某任务可开始/已完成"这一时刻）。原图的顶点是任务（权挂在点上，即 AOV 风格），必须**转成 AOE** 才能用"最早/最晚事件时间"这套标准算法。
-- **拆点方案**：任务 i 占两个事件，`2i` = 开始事件，`2i+1` = 结束事件，中间连一条权为 `duration` 的边（第 153 行）。这是把"点权"转"边权"的标准做法：把点劈成入点、出点，用一条带权边连接。
-- **第 159 行**：依赖 `i → j` 变成"i 的结束事件 → j 的开始事件"，权 0 —— 表示 j 只能在 i 完成后开始，本身不耗时间。
-- **第 154、156 行 + 统一源汇**：本题有**两个起点（J01/J02）和两个终点（J14/J15 是单终点，但有多个"最后任务"）**。算法要求单源单汇，否则 `ve[sink]/vl[source]` 没有定义。做法是加超级源连所有零入度任务、超级汇收所有零出度任务，权 0。
-- **第 145 行容量 `3n + g.edgeCount()`** 的推导：任务边 n 条 + 源边 ≤ n 条 + 汇边 ≤ n 条 + 依赖边 e 条 ⇒ 上界 **3n+e**。若开成 `2n+e` 就会在"所有顶点都是起点且都是终点"的极端图（无边，n 个孤立任务）下溢出。
-- **第 136 行的溢出保护**：
+- **拆点方案**：任务 i 占两个事件，`2i` = 开始事件，`2i+1` = 结束事件，中间连一条权为 `duration` 的边（第 137 行，AdvancedScheduler.cpp）。这是把"点权"转"边权"的标准做法：把点劈成入点、出点，用一条带权边连接。
+- **第 143 行**（AdvancedScheduler.cpp）：依赖 `i → j` 变成"i 的结束事件 → j 的开始事件"，权 0 —— 表示 j 只能在 i 完成后开始，本身不耗时间。
+- **第 138、140 行（AdvancedScheduler.cpp）+ 统一源汇**：本题有**两个起点（J01/J02）和两个终点（J14/J15 是单终点，但有多个"最后任务"）**。算法要求单源单汇，否则 `ve[sink]/vl[source]` 没有定义。做法是加超级源连所有零入度任务、超级汇收所有零出度任务，权 0。
+- **第 129 行（AdvancedScheduler.cpp）容量 `3n + g.edgeCount()`** 的推导：任务边 n 条 + 源边 ≤ n 条 + 汇边 ≤ n 条 + 依赖边 e 条 ⇒ 上界 **3n+e**。若开成 `2n+e` 就会在"所有顶点都是起点且都是终点"的极端图（无边，n 个孤立任务）下溢出。
+- **第 120 行（AdvancedScheduler.cpp）的溢出保护**：
 
 ```cpp
-136:        if (!n || !topo.acyclic || n > (std::numeric_limits<int>::max() - 2) / 3 || g.edgeCount() > std::numeric_limits<int>::max() - 3 * n)
-137:            return {};
+// src/algorithms/src/AdvancedScheduler.cpp
+120:         if (!n || !topo.acyclic || n > (std::numeric_limits<int>::max() - 2) / 3 || g.edgeCount() > std::numeric_limits<int>::max() - 3 * n)
+121:             return {};
 ```
 
 `2n+1` 是最大下标、`3n+e` 是边数上界，两者都要能在 `int` 里表示。这类"先算上界再决定要不要做"的检查，是防止 `3*n` 自身溢出后 `make_unique` 分配过小、随后越界的必要动作。
@@ -423,14 +466,15 @@ if(!equalSchedules(advancedSchedule(warm,1,false),advancedSchedule(warm,1,true))
 ### 8.2 拓扑序复用：为什么 order[] 可以这样拼
 
 ```cpp
-161:        auto order = std::make_unique<int[]>(N);
-162:        order[0] = source;
-163:        order[N - 1] = sink;
-164:        for (int i = 0; i < n; ++i)
-165:        {
-166:            order[2 * i + 1] = 2 * topo.order[i];
-167:            order[2 * i + 2] = 2 * topo.order[i] + 1;
-168:        }
+// src/algorithms/src/AdvancedScheduler.cpp
+145:         auto order = std::make_unique<int[]>(N);
+146:         order[0] = source;
+147:         order[N - 1] = sink;
+148:         for (int i = 0; i < n; ++i)
+149:         {
+150:             order[2 * i + 1] = 2 * topo.order[i];
+151:             order[2 * i + 2] = 2 * topo.order[i] + 1;
+152:         }
 ```
 
 - 事件图里的边只有三种：`2i → 2i+1`（同任务内）、`2i+1 → 2j`（依赖）、源/汇的零权边。**只要把任务顶点按原图拓扑序排好，逐个展开成"开始、结束"两个事件，就得到事件图的一个合法拓扑序**：同任务内 `2i` 先于 `2i+1`；跨任务依赖方向与原图一致，原图拓扑序保证 `i` 在 `j` 之前，所以 `2i+1` 也必在 `2j` 之前。超级源放最前、超级汇放最后同理。
@@ -439,28 +483,30 @@ if(!equalSchedules(advancedSchedule(warm,1,false),advancedSchedule(warm,1,true))
 ### 8.3 正反两遍 DP
 
 ```cpp
-169:        auto ve = std::make_unique<Time[]>(N), vl = std::make_unique<Time[]>(N);
-170:        for (int i = 0; i < N; ++i)                    // 唯一初始化：全部 0
-171:        {
-172:            int u = order[i];
-173:            for (int e = head[u]; e != -1; e = edges[e].next)
-174:            {
-175:                const auto &a = edges[e];
-176:                if (ve[u] + a.weight > ve[a.to])        // 松弛：取最大
-177:                    ve[a.to] = ve[u] + a.weight;
-178:            }
-179:        }
-180:        for (int i = 0; i < N; ++i) vl[i] = ve[sink];   // 初值：全部等于总工期
-182:        for (int i = N - 1; i >= 0; --i)                // 逆拓扑序
-183:        {
-184:            int u = order[i];
-185:            for (int e = head[u]; e != -1; e = edges[e].next)
-186:            {
-187:                const auto &a = edges[e];
-188:                if (vl[a.to] - a.weight < vl[u])        // 松弛：取最小
-189:                    vl[u] = vl[a.to] - a.weight;
-190:            }
-191:        }
+// src/algorithms/src/AdvancedScheduler.cpp
+153:         auto ve = std::make_unique<Time[]>(N), vl = std::make_unique<Time[]>(N);
+154:         for (int i = 0; i < N; ++i)
+155:         {
+156:             int u = order[i];
+157:             for (int e = head[u]; e != -1; e = edges[e].next)
+158:             {
+159:                 const auto &a = edges[e];
+160:                 if (ve[u] + a.weight > ve[a.to])  // 正向取最长路
+161:                     ve[a.to] = ve[u] + a.weight;
+162:             }
+163:         }
+164:         for (int i = 0; i < N; ++i)
+165:             vl[i] = ve[sink];
+166:         for (int i = N - 1; i >= 0; --i)
+167:         {
+168:             int u = order[i];
+169:             for (int e = head[u]; e != -1; e = edges[e].next)
+170:             {
+171:                 const auto &a = edges[e];
+172:                 if (vl[a.to] - a.weight < vl[u])  // 反向取最短路
+173:                     vl[u] = vl[a.to] - a.weight;
+174:             }
+175:         }
 ```
 
 - **ve（最早事件时间）**：按拓扑序正向扫描，对每条出边做**最长路**松弛 `ve[to] = max(ve[to], ve[u]+w)`。因为拓扑序保证 `u` 的所有前驱都已在 `u` 之前被处理完，扫描到 `u` 时 `ve[u]` 已是终值 —— 这就是 DAG 上 DP 的标准论证。`ve` 无需显式初始化为 0（`make_unique` 对数组值初始化）也没有负权，所以从 0 起步正确。
@@ -470,39 +516,41 @@ if(!equalSchedules(advancedSchedule(warm,1,false),advancedSchedule(warm,1,true))
 ### 8.4 任务级 ES/LS 与松弛
 
 ```cpp
-197:        for (int i = 0; i < n; ++i)
-198:        {
-199:            r.earliest[i] = ve[2 * i];                               // ES = 开始事件的最早时间
-200:            r.latest[i] = vl[2 * i + 1] - g.task(i).duration;        // LS = 结束事件最晚 - 工期
-201:            if (r.earliest[i] == r.latest[i])
-202:                ++r.criticalCount;
-203:        }
+// src/algorithms/src/AdvancedScheduler.cpp
+181:         for (int i = 0; i < n; ++i)
+182:         {
+183:             r.earliest[i] = ve[2 * i];  // ES 取开始事件
+184:             r.latest[i] = vl[2 * i + 1] - g.task(i).duration;  // LS=结束最晚-工期
+185:             if (r.earliest[i] == r.latest[i])  // 松弛为 0 即关键
+186:                 ++r.criticalCount;
+187:         }
 ```
 
-- **第 199 行**：任务 i 的最早开始时刻就是它的开始事件 `2i` 的 `ve`。
-- **第 200 行**：任务 i 的最晚开始时刻 = 结束事件的最晚时间 `vl[2i+1]` 倒推一个工期。**不能用 `vl[2i]`**：`vl[2i]` 是"开始事件最晚发生时间"，它与任务边无关地由后继弧决定，而任务 i 的实际占用区间必须算在结束事件之前。
-- **第 201 行**：`ES == LS` ⟺ `slack = 0` ⟺ 关键活动。`criticalCount` 统计**所有**关键活动（可能构成多条关键路径），而 `r.path` 只回溯出**其中一条**。真实数据里 7 个关键活动正好串成一条链 `J01 J03 J06 J09 J12 J14 J15`，所以两者相等；若有多条关键路径，`criticalCount` 会大于 `pathCount`——这行输出在报告里要解释清楚，否则会被质疑。
+- **第 183 行**（AdvancedScheduler.cpp）：任务 i 的最早开始时刻就是它的开始事件 `2i` 的 `ve`。
+- **第 184 行**（AdvancedScheduler.cpp）：任务 i 的最晚开始时刻 = 结束事件的最晚时间 `vl[2i+1]` 倒推一个工期。**不能用 `vl[2i]`**：`vl[2i]` 是"开始事件最晚发生时间"，它与任务边无关地由后继弧决定，而任务 i 的实际占用区间必须算在结束事件之前。
+- **第 185 行**（AdvancedScheduler.cpp）：`ES == LS` ⟺ `slack = 0` ⟺ 关键活动。`criticalCount` 统计**所有**关键活动（可能构成多条关键路径），而 `r.path` 只回溯出**其中一条**。真实数据里 7 个关键活动正好串成一条链 `J01 J03 J06 J09 J12 J14 J15`，所以两者相等；若有多条关键路径，`criticalCount` 会大于 `pathCount`——这行输出在报告里要解释清楚，否则会被质疑。
 
 ### 8.5 回溯一条关键路径
 
 ```cpp
-204:        for (int u = source; u != sink;)
-205:        {
-206:            int e = head[u];
-207:            while (e != -1 && ve[u] + edges[e].weight != vl[edges[e].to])
-208:                e = edges[e].next;
-209:            if (e == -1)
-210:                return {}; // internal invariant
-211:            if (edges[e].task >= 0)
-212:                r.path[r.pathCount++] = edges[e].task;
-213:            u = edges[e].to;
-214:        }
+// src/algorithms/src/AdvancedScheduler.cpp
+188:         for (int u = source; u != sink;)
+189:         {
+190:             int e = head[u];
+191:             while (e != -1 && ve[u] + edges[e].weight != vl[edges[e].to])  // 找松弛为 0 的关键弧
+192:                 e = edges[e].next;
+193:             if (e == -1)
+194:                 return {}; // 走不下去说明内部不变量被破坏，正常不会发生
+195:             if (edges[e].task >= 0)
+196:                 r.path[r.pathCount++] = edges[e].task;
+197:             u = edges[e].to;
+198:         }
 ```
 
-- **关键弧判据**：弧 `u → v` 在关键路径上 ⟺ `ve[u] + w(u,v) == vl[v]`。含义是"这条弧的两端时间被完全钉死、没有任何浮动"，等价于该活动的 `e == l`。第 207 行就是这个等式（把 `e(i)=l(j)-w` 移项）。
-- **为什么从 source 一定能走到 sink**：关键路径必存在（`ve[sink]` 本身由某条最长路取到），该最长路上每条弧都满足判据，且路径起点必是 source（否则可以再往前接到某个零入度任务的开始事件，长度不变或更长）。第 209–210 行把"找不到"作为**内部不变量被破坏**处理，返回失败而不是继续走野指针——防御式编程，便于测试发现回归。
-- **第 211 行**：只有任务边（`task >= 0`）才记入路径；源/汇/依赖弧是零权辅助弧，不属于"活动"。
-- **第 213 行**：前进到 `v`，`for` 的第三段留空，推进在循环体内完成。
+- **关键弧判据**：弧 `u → v` 在关键路径上 ⟺ `ve[u] + w(u,v) == vl[v]`。含义是"这条弧的两端时间被完全钉死、没有任何浮动"，等价于该活动的 `e == l`。第 191 行（AdvancedScheduler.cpp）就是这个等式（把 `e(i)=l(j)-w` 移项）。
+- **为什么从 source 一定能走到 sink**：关键路径必存在（`ve[sink]` 本身由某条最长路取到），该最长路上每条弧都满足判据，且路径起点必是 source（否则可以再往前接到某个零入度任务的开始事件，长度不变或更长）。第 193–194 行（AdvancedScheduler.cpp）把"找不到"作为**内部不变量被破坏**处理，返回失败而不是继续走野指针——防御式编程，便于测试发现回归。
+- **第 195 行**（AdvancedScheduler.cpp）：只有任务边（`task >= 0`）才记入路径；源/汇/依赖弧是零权辅助弧，不属于"活动"。
+- **第 197 行**（AdvancedScheduler.cpp）：前进到 `v`，`for` 的第三段留空，推进在循环体内完成。
 - 复杂度：两遍线性扫描 + 一次回溯，**O(N + 弧数) = O(n + e)**，空间 O(n+e)。
 
 真实数据（`data/normal`）：
@@ -521,65 +569,97 @@ J10 ES=18 LS=19 slack=1   J13 ES=23 LS=27 slack=4   J15 ES=34 LS=34 slack=0
 ## 9. 多处理器事件驱动模拟：逐行
 
 ```cpp
-38:        template <class Queue>
-39:        AdvancedResult simulate(const TaskGraph &g, int m, bool measure, Policy policy)
-40:        {
-41:            const int n = g.vertexCount();
-42:            if (n == 0 || m < 1 || m > 8) return {};
-55:            Queue q(g, ReadyOrder{policy, ready.get(), rank.get()});
-56:            int running[8];
-57:            Time end[8] = {};
-58:            for (int k = 0; k < m; ++k) running[k] = -1;
-60:            for (int i = 0; i < n; ++i)
-61:            {
-62:                degree[i] = g.inDegree(i);
-63:                if (!degree[i]) q.push(i);
-64:            }
-66:            Time now = 0;
-67:            int completed = 0;
-68:            while (completed < n)
-69:            {
-70:                if (q.size() > s.peak) s.peak = q.size();
-72:                for (int k = 0; k < m && q.size(); ++k)
-73:                    if (running[k] < 0)
-74:                    {   ... u = q.pop(); running[k] = u; end[k] = now + g.task(u).duration;
-86:                        a.cpu[s.count] = k; s.rows[s.count++] = {u, ready[u], now, end[k]};
-88:                        s.totalWait += now - ready[u]; }
-90:                Time next = std::numeric_limits<Time>::max();
-91:                for (int k = 0; k < m; ++k)
-92:                    if (running[k] >= 0 && end[k] < next) next = end[k];
-94:                if (next == std::numeric_limits<Time>::max()) return {}; // cycle or blocked
-96:                now = next;
-97:                // Batch all simultaneous completions before any new dispatch.
-98:                for (int k = 0; k < m; ++k)
-99:                    if (running[k] >= 0 && end[k] == now)
-100:                   { int u = running[k]; running[k] = -1; ++completed;
-104:                       for (int e = g.firstEdge(u); e != -1; e = g.nextEdge(e))
-105:                       { int v = g.edgeTo(e);
-107:                           if (--degree[v] == 0) { ready[v] = now; q.push(v); } } }
-114:            s.makespan = now;
+// src/algorithms/src/AdvancedScheduler.cpp
+30:         template <class Queue>
+31:         AdvancedResult simulate(const TaskGraph &g, int m, bool measure, Policy policy)  // 模板参数决定就绪容器
+32:         {
+33:             const int n = g.vertexCount();
+34:             if (n == 0 || m < 1 || m > 8)
+35:                 return {};
+47:             Queue q(g, ReadyOrder{policy, ready.get(), rank.get()});
+48:             int running[8];
+49:             Time end[8] = {};
+50:             for (int k = 0; k < m; ++k)
+51:                 running[k] = -1;  // -1 表示机器空闲
+52:             for (int i = 0; i < n; ++i)
+53:             {
+54:                 degree[i] = g.inDegree(i);
+55:                 if (!degree[i])
+56:                     q.push(i);
+57:             }
+58:             Time now = 0;
+59:             int completed = 0;
+60:             while (completed < n)
+61:             {
+62:                 if (q.size() > s.peak)
+63:                     s.peak = q.size();
+64:                 for (int k = 0; k < m && q.size(); ++k)  // 先给空闲机器派活
+65:                     if (running[k] < 0)
+66:                     {
+67:                         int u;
+68:                         if (measure)
+69:                         {
+70:                             auto t = std::chrono::steady_clock::now();
+71:                             u = q.pop();
+72:                             a.popNs += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t).count();
+73:                         }
+74:                         else
+75:                             u = q.pop();
+76:                         running[k] = u;
+77:                         end[k] = now + g.task(u).duration;  // 该机器的完成时刻
+78:                         a.cpu[s.count] = k;  // 记下用了几号机器
+79:                         s.rows[s.count++] = {u, ready[u], now, end[k]};
+80:                         s.totalWait += now - ready[u];  // 等待=开始-就绪
+81:                     }
+82:                 Time next = std::numeric_limits<Time>::max();  // 找最早完工时刻
+83:                 for (int k = 0; k < m; ++k)
+84:                     if (running[k] >= 0 && end[k] < next)
+85:                         next = end[k];
+86:                 if (next == std::numeric_limits<Time>::max())
+87:                     return {}; // 没人在跑却还没做完，只可能是图有环
+88:                 now = next;  // 时间跳到这个完工点
+89:                 // 同一时刻完工的必须全部处理完，才允许开始下一轮派活
+90:                 for (int k = 0; k < m; ++k)
+91:                     if (running[k] >= 0 && end[k] == now)  // 同一时刻完工一起处理
+92:                     {
+93:                         int u = running[k];
+94:                         running[k] = -1;
+95:                         ++completed;
+96:                         for (int e = g.firstEdge(u); e != -1; e = g.nextEdge(e))
+97:                         {
+98:                             int v = g.edgeTo(e);
+99:                             if (--degree[v] == 0)  // 入度降到零才就绪
+100:                             {
+101:                                 ready[v] = now;
+102:                                 q.push(v);
+103:                             }
+104:                         }
+105:                     }
+106:             }
+107:             s.makespan = now;  // 完工时刻即总工期
 ```
 
-- **第 38 行模板 + 第 120–123 行分派**：`simulate<MinHeap>` 与 `simulate<OrderedList>` 完全共享同一份模拟逻辑，只把"就绪容器"作为模板参数换掉。这既避免了复制两份调度代码，也让"堆与有序表结果必须一致"成为编译期就能对照的结构（§6.3 的断言就是拿这两个实例化对拍）。
+- **第 30 行模板 + 第 112–115 行分派**（AdvancedScheduler.cpp）：`simulate<MinHeap>` 与 `simulate<OrderedList>` 完全共享同一份模拟逻辑，只把"就绪容器"作为模板参数换掉。这既避免了复制两份调度代码，也让"堆与有序表结果必须一致"成为编译期就能对照的结构（§6.3 的断言就是拿这两个实例化对拍）。
 
 ```cpp
-120:    inline AdvancedResult advancedSchedule(const TaskGraph &g, int processors, bool heap = true, bool measure = false, Policy policy = Policy::Priority)
-121:    {
-122:        return heap ? detail::simulate<MinHeap>(g, processors, measure, policy) : detail::simulate<OrderedList>(g, processors, measure, policy);
-123:    }
+// src/algorithms/src/AdvancedScheduler.cpp
+112:     AdvancedResult advancedSchedule(const TaskGraph &g, int processors, bool heap, bool measure, Policy policy)
+113:     {
+114:         return heap ? detail::simulate<MinHeap>(g, processors, measure, policy) : detail::simulate<OrderedList>(g, processors, measure, policy);
+115:     }
 ```
 
-- **第 42 行**：`m<1||m>8` 直接拒绝。`running/end` 是**固定长度 8 的栈数组**（第 56–57 行），所以上界必须在这里守住，否则越界。用栈数组而不是 `vector`，是为了让"处理器数量"这个语义上限（最多 8 台）在类型层面可见，也避免每次调度都分配。
-- **第 57 行 `end[8]={}`** + 第 58 行 `running[k]=-1`：`-1` 表示空闲，`end[k]` 只在这台机忙时有意义。第 62–63 行把零入度置为就绪，`ready[]` 初值 0。
-- **第 68 行主循环条件 `completed < n`**：模拟的是"事件推进"，不是"逐时刻推进"，所以不能写成 `now` 递增。这也是它比逐单位时间扫描高效的根本原因。
-- **第 70 行**：每轮开始先更新 `peak`，度量的是**派发前**的就绪队列长度 = 真实"排队等机器"的任务数（含本轮即将派发的）。
-- **第 72–74 行**：按 CPU 下标升序找空闲机；`q.size()` 在条件里，队列空了立刻停止派发。第 76–83 行的 `measure` 分支只把 `q.pop()` 包进计时，其它逻辑不受影响；`if(measure)` 是运行期分支而不是模板参数，代价是每轮多一次可预测分支，换来的是不用实例化四份代码。
-- **第 85–88 行**：`end[k]=now+duration`；把 `(任务, ready, start=now, finish)` 写入时间轴行，并记下该行用了几号 CPU（`a.cpu[]` 与 `s.rows[]` 同下标）。`totalWait` 累加 `now-ready[u]`。
-- **第 90–93 行**：推进到下一個"最早完成事件"`next = min{end[k] | 忙}`。
-- **第 94 行**：若没有任何机器在跑（`next` 仍是哨兵）而 `completed < n`，说明就绪队列空且无人在跑 ⇒ **要么有环（部分任务永远等不到前驱），要么图被阻塞**，立即返回空结果。这是模拟版的"死锁检测"。
-- **第 96–97 行**：`now = next`，然后**先批量处理所有在该时刻完成的机器，再回到循环顶部派发**。注释 `Batch all simultaneous completions before any new dispatch` 是硬性规则：如果边完成边派发，就会在"同一时刻另一台机刚完成、其后续也刚就绪"之前抢先派发，导致顺序依赖机器下标，产生**假并行**/不确定结果。批量处理后所有人的 `ready` 都是 `now`，派发时比较器看到的信息完整一致，结果才与机器编号无关。
-- **第 107 行**：`--degree[v]==0` 才入队，并把 `ready[v]` 记成 `now`（即"最后一个前驱完成时刻"）——这是计算等待时间的唯一来源。
-- **第 114 行**：所有任务完成时 `now` 就是最后完成时刻，即 makespan。
+- **第 34–35 行**（AdvancedScheduler.cpp）：`m<1||m>8` 直接拒绝。`running/end` 是**固定长度 8 的栈数组**（第 48–49 行），所以上界必须在这里守住，否则越界。用栈数组而不是 `vector`，是为了让"处理器数量"这个语义上限（最多 8 台）在类型层面可见，也避免每次调度都分配。
+- **第 49 行 `end[8]={}`** + 第 50–51 行 `running[k]=-1`：`-1` 表示空闲，`end[k]` 只在这台机忙时有意义。第 54–56 行把零入度置为就绪，`ready[]` 初值 0。
+- **第 60 行主循环条件 `completed < n`**：模拟的是"事件推进"，不是"逐时刻推进"，所以不能写成 `now` 递增。这也是它比逐单位时间扫描高效的根本原因。
+- **第 62–63 行**（AdvancedScheduler.cpp）：每轮开始先更新 `peak`，度量的是**派发前**的就绪队列长度 = 真实"排队等机器"的任务数（含本轮即将派发的）。
+- **第 64–66 行**：按 CPU 下标升序找空闲机；`q.size()` 在条件里，队列空了立刻停止派发。第 68–75 行的 `measure` 分支只把 `q.pop()` 包进计时，其它逻辑不受影响；`if(measure)` 是运行期分支而不是模板参数，代价是每轮多一次可预测分支，换来的是不用实例化四份代码。
+- **第 76–80 行**（AdvancedScheduler.cpp）：`end[k]=now+duration`；把 `(任务, ready, start=now, finish)` 写入时间轴行，并记下该行用了几号 CPU（`a.cpu[]` 与 `s.rows[]` 同下标）。`totalWait` 累加 `now-ready[u]`。
+- **第 82–85 行**：推进到下一個"最早完成事件"`next = min{end[k] | 忙}`。
+- **第 86–87 行**：若没有任何机器在跑（`next` 仍是哨兵）而 `completed < n`，说明就绪队列空且无人在跑 ⇒ **要么有环（部分任务永远等不到前驱），要么图被阻塞**，立即返回空结果。这是模拟版的"死锁检测"。
+- **第 88–89 行**（AdvancedScheduler.cpp）：`now = next`，然后**先批量处理所有在该时刻完成的机器，再回到循环顶部派发**。注释 `同一时刻完工的必须全部处理完，才允许开始下一轮派活` 是硬性规则：如果边完成边派发，就会在"同一时刻另一台机刚完成、其后续也刚就绪"之前抢先派发，导致顺序依赖机器下标，产生**假并行**/不确定结果。批量处理后所有人的 `ready` 都是 `now`，派发时比较器看到的信息完整一致，结果才与机器编号无关。
+- **第 99–103 行**（AdvancedScheduler.cpp）：`--degree[v]==0` 才入队，并把 `ready[v]` 记成 `now`（即"最后一个前驱完成时刻"）——这是计算等待时间的唯一来源。
+- **第 107 行**：所有任务完成时 `now` 就是最后完成时刻，即 makespan。
 
 真实数据（`data/normal`，m=2，Priority 策略）：
 
@@ -618,28 +698,30 @@ Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 ## 10. bottomRanks：尾路径秩 DP
 
 ```cpp
-19:    inline std::unique_ptr<Time[]> bottomRanks(const TaskGraph &g)
-20:    {
-21:        const auto t = topologicalSort(g);
-22:        if (!t.acyclic) return {};
-24:        auto rank = std::make_unique<Time[]>(g.vertexCount());
-25:        for (int i = t.count - 1; i >= 0; --i)          // 逆拓扑序
-26:        {
-27:            int u = t.order[i];
-28:            Time tail = 0;
-29:            for (int e = g.firstEdge(u); e != -1; e = g.nextEdge(e))
-30:                if (rank[g.edgeTo(e)] > tail)
-31:                    tail = rank[g.edgeTo(e)];
-32:            rank[u] = g.task(u).duration + tail;
-33:        }
-34:        return rank;
-35:    }
+// src/algorithms/src/AdvancedScheduler.cpp
+11:     std::unique_ptr<Time[]> bottomRanks(const TaskGraph &g)  // 计算每个任务的尾秩
+12:     {
+13:         const auto t = topologicalSort(g);  // 有环则尾秩无定义
+14:         if (!t.acyclic)
+15:             return {};
+16:         auto rank = std::make_unique<Time[]>(g.vertexCount());
+17:         for (int i = t.count - 1; i >= 0; --i)  // 必须按逆拓扑序算
+18:         {
+19:             int u = t.order[i];
+20:             Time tail = 0;  // 收集后继里最大尾秩
+21:             for (int e = g.firstEdge(u); e != -1; e = g.nextEdge(e))
+22:                 if (rank[g.edgeTo(e)] > tail)
+23:                     tail = rank[g.edgeTo(e)];
+24:             rank[u] = g.task(u).duration + tail;  // 本任务时长加最长后继链
+25:         }
+26:         return rank;
+27:     }
 ```
 
 - **定义**：`rank[u] = duration(u) + max{ rank[v] | u→v }`，即"从 u 出发到任一终点的最长加权路径长度"。这就是调度文献里的 **bottom level / 尾秩**。
-- **第 25 行逆序**：`rank[u]` 依赖所有后继，所以必须按**逆拓扑序**计算（`i` 从 `count-1` 往 0）。这是与 §8 的 `ve` 互为镜像的 DP：`ve` 是自顶向下求"最早开始"，`rank` 是自底向上求"剩余最长路"，两者都是 DAG 上的最长路 DP，只差累加方向和对当前点权重的归属。
-- **第 30–31 行**取后继最大值，`tail` 从 0 起，保证出度为 0 的任务 `rank = duration`。
-- **第 22 行**有环返回空：`rank` 在环上无定义（会无穷大），也防止 `Critical` 策略在有环图上跑。
+- **第 17 行（AdvancedScheduler.cpp）逆序**：`rank[u]` 依赖所有后继，所以必须按**逆拓扑序**计算（`i` 从 `count-1` 往 0）。这是与 §8 的 `ve` 互为镜像的 DP：`ve` 是自顶向下求"最早开始"，`rank` 是自底向上求"剩余最长路"，两者都是 DAG 上的最长路 DP，只差累加方向和对当前点权重的归属。
+- **第 22–23 行（AdvancedScheduler.cpp）**取后继最大值，`tail` 从 0 起，保证出度为 0 的任务 `rank = duration`。
+- **第 14–15 行（AdvancedScheduler.cpp）**有环返回空：`rank` 在环上无定义（会无穷大），也防止 `Critical` 策略在有环图上跑。
 - **与 AOE 的关系**（报告可写）：`max_u rank[u]` 恰等于 AOE 的理论工期（关键路径长度）——两条最长路 DP 的极值相同；本例 `rank[J01] = 4+6+8+6+7+3+2 = 36`，与 `ve[sink]=36` 一致。
 
 复杂度 **O(n+e)**（含一次拓扑排序），空间 O(n)。
@@ -649,12 +731,13 @@ Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 ## 11. 归并排序：等待排名（自实现排序）
 
 ```cpp
+// src/algorithms/src/PriorityScheduler.cpp
 26: void mergeSort(int* a,int* tmp,int l,int r,const ScheduleResult& s) {
-27:     if(r-l<2) return;                                       // 0/1 元素天然有序
-28:     int m=l+(r-l)/2; mergeSort(a,tmp,l,m,s); mergeSort(a,tmp,m,r,s);
+27:     if(r-l<2) return;  // 只剩一个元素天然有序
+28:     int m=l+(r-l)/2; mergeSort(a,tmp,l,m,s); mergeSort(a,tmp,m,r,s);  // 切成两半各自递归排好
 29:     auto before=[&](int x,int y){const auto& p=s.rows[x];const auto& q=s.rows[y];return p.wait()>q.wait() || (p.wait()==q.wait() && p.vertex<q.vertex);};
 30:     int i=l,j=m,k=l;
-31:     while(i<m && j<r) tmp[k++]=before(a[j],a[i])?a[j++]:a[i++];
+31:     while(i<m && j<r) tmp[k++]=before(a[j],a[i])?a[j++]:a[i++];  // 相等时取左边，保持稳定
 32:     while(i<m) tmp[k++]=a[i++];
 33:     while(j<r) tmp[k++]=a[j++];
 34:     for(i=l;i<r;++i) a[i]=tmp[i];
@@ -699,40 +782,42 @@ Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 ## 12. 独立校验器：为什么它是算法的一部分
 
 ```cpp
-10: inline bool validateResult(const TaskGraph& g,const AdvancedResult& a,std::string& error) {
-13:     if(!s.valid||n<=0||s.count!=n||m<1||m>8||!s.rows||!a.cpu) return fail("Invalid result shape");
-15:     std::vector<Time> finish(n,-1),release(n,0),rank(n,0);
-16:     Time work=0;for(int u=0;u<n;++u) work+=g.task(u).duration;
-17:     for(int i=0;i<n;++i) {
-18:         const auto& r=s.rows[i];const int u=r.vertex,k=a.cpu[i];
-19:         if(u<0||u>=n||k<0||k>=m) return fail("Out-of-range task or CPU");
-20:         if(finish[u]>=0) return fail("Duplicate task: "+g.task(u).id);
-21:         if(r.start<0||r.finish>work||r.finish<r.start||r.finish-r.start!=g.task(u).duration) return fail("Invalid duration: "+g.task(u).id);
-22:         finish[u]=r.finish;
-23:     }
-25:     for(int u=0;u<n;++u) for(int e=g.firstEdge(u);e!=-1;e=g.nextEdge(e)) {
-26:         int v=g.edgeTo(e);release[v]=std::max(release[v],finish[u]);
-27:     }
-28:     for(int i=0;i<n;++i) {const auto& r=s.rows[i];if(r.ready!=release[r.vertex]||r.start<r.ready) return fail("Dependency or ready time: "+g.task(r.vertex).id);}
+// src/services/src/ResultValidator.cpp
+8: bool validateResult(const TaskGraph& g,const AdvancedResult& a,std::string& error) {
+11:     if(!s.valid||n<=0||s.count!=n||m<1||m>8||!s.rows||!a.cpu) return fail("Invalid result shape");  // 形状与范围检查
+12:     if(a.policy!=Policy::Priority&&a.policy!=Policy::FIFO&&a.policy!=Policy::Shortest&&a.policy!=Policy::Critical) return fail("Unknown policy");
+13:     std::vector<Time> finish(n,-1),release(n,0),rank(n,0);
+14:     Time work=0;for(int u=0;u<n;++u) work+=g.task(u).duration;  // 总工作量当时间上界
+15:     for(int i=0;i<n;++i) {
+16:         const auto& r=s.rows[i];const int u=r.vertex,k=a.cpu[i];
+17:         if(u<0||u>=n||k<0||k>=m) return fail("Out-of-range task or CPU");  // 编号或 CPU 越界
+18:         if(finish[u]>=0) return fail("Duplicate task: "+g.task(u).id);  // 同一任务重复出现
+19:         if(r.start<0||r.finish>work||r.finish<r.start||r.finish-r.start!=g.task(u).duration) return fail("Invalid duration: "+g.task(u).id);
+20:         finish[u]=r.finish;  // 记下完成时刻
+21:     }
+23:     for(int u=0;u<n;++u) for(int e=g.firstEdge(u);e!=-1;e=g.nextEdge(e)) {
+24:         int v=g.edgeTo(e);release[v]=std::max(release[v],finish[u]);  // 取所有前驱的最晚完成
+25:     }
+26:     for(int i=0;i<n;++i) {const auto& r=s.rows[i];if(r.ready!=release[r.vertex]||r.start<r.ready) return fail("Dependency or ready time: "+g.task(r.vertex).id);}
 ```
 
 它不是"再跑一遍调度器"，而是用**完全不同的实现路径**（`std::set` 作为就绪集合、先算全部 release 时刻再排序重放）去验证不变量：
 
-1. **形状**（第 13 行）：行数 = 顶点数、CPU 数在 1..8、指针非空。
-2. **唯一性与时长**（第 19–22 行）：任务不重复、CPU 下标合法、`finish-start == duration`、`finish ≤ 总工作量`（上界合理性，任何合法调度都不可能晚于 ∑w）。
-3. **依赖与 ready**（第 25–28 行）：从提交结果**独立重算** `release[v] = max{finish[u] | u→v}`，再要求提交的 `r.ready` 与之**逐项相等**、且 `start ≥ ready`。这一步同时证明了三件事：没有任务早于前驱完成就开始；`ready` 的语义没被篡改；**有正工期的图不可能含环**（环会导致某个 `finish` 必须严格小于自己）。
-4. **派发策略与无空转**（第 55–60 行）：重放时按 `key` 取最小者，要求它与提交的第 `row` 行**任务、CPU、开始时刻都一致**，否则报 `Dispatch policy/CPU order or unnecessary idle time`。这条最强：它同时验证了比较器语义、同键裁决顺序、以及"有空闲机器且队列非空时必须立即派发"。
-5. **统计一致性**（第 66–67 行）：`makespan = max end[k]`、`totalWait`、`peak` 全部独立重算后逐项相等。
+1. **形状**（第 11 行，ResultValidator.cpp）：行数 = 顶点数、CPU 数在 1..8、指针非空。
+2. **唯一性与时长**（第 17–20 行）：任务不重复、CPU 下标合法、`finish-start == duration`、`finish ≤ 总工作量`（上界合理性，任何合法调度都不可能晚于 ∑w）。
+3. **依赖与 ready**（第 23–26 行）：从提交结果**独立重算** `release[v] = max{finish[u] | u→v}`，再要求提交的 `r.ready` 与之**逐项相等**、且 `start ≥ ready`。这一步同时证明了三件事：没有任务早于前驱完成就开始；`ready` 的语义没被篡改；**有正工期的图不可能含环**（环会导致某个 `finish` 必须严格小于自己）。
+4. **派发策略与无空转**（第 53–58 行）：重放时按 `key` 取最小者，要求它与提交的第 `row` 行**任务、CPU、开始时刻都一致**，否则报 `Dispatch policy/CPU order or unnecessary idle time`。这条最强：它同时验证了比较器语义、同键裁决顺序、以及"有空闲机器且队列非空时必须立即派发"。
+5. **统计一致性**（第 64–65 行）：`makespan = max end[k]`、`totalWait`、`peak` 全部独立重算后逐项相等。
 
 几个值得讲透的实现细节：
 
-- **第 32–34 行**：`Critical` 策略需要 `rank`，校验器**不复用** `bottomRanks`，而是先按 `finish` 降序排序，再在排好的序上做同样的 DP。为什么合法：若 `u→v` 则 `finish[v] > finish[u]`（正工期），所以 `finish` 降序就是一个**拓扑序的逆序**，在其上做逆拓扑 DP 正确。这等于用"调度结果自身的时间关系"重建了拓扑序，与生产代码的"Kahn 拓扑序"是两条独立路径。
-- **第 36–43 行 `key`**：把四种策略统一成"最小键优先"，`Critical` 用 `-rank[u]`（取负后最小的就是 rank 最大的），与 `ReadyOrder::better` 的 `rank[a]>rank[b]` 等价。
-- **第 46–47 行**：先按 `(release, vertex)` 排序，再用游标 `nextRelease` 把"当前时刻已就绪"的任务塞进 `pending`。相比每轮扫全表 O(n)，这是 O(n log n + n log n) 的整体排序，也是注释里说的性能改进点。
-- **第 48 行 `std::set<pair<Time,int>>`**：`pair` 的字典序天然实现"键相同则顶点下标小者优先"，与 `better` 的第 25 行兜底完全一致；`set` 的 `begin()` 就是最优元素（O(1) 读、O(log n) 删）。
-- **第 51 行 `<= now`**：就绪时刻恰为 `now` 的任务也要参与本轮派发 —— 与 `simulate` 的"批量完成后立即派发"语义对齐。若写成 `< now`，边界任务会被推迟一轮，校验器就会误报。
+- **第 30–32 行**（ResultValidator.cpp）：`Critical` 策略需要 `rank`，校验器**不复用** `bottomRanks`，而是先按 `finish` 降序排序，再在排好的序上做同样的 DP。为什么合法：若 `u→v` 则 `finish[v] > finish[u]`（正工期），所以 `finish` 降序就是一个**拓扑序的逆序**，在其上做逆拓扑 DP 正确。这等于用"调度结果自身的时间关系"重建了拓扑序，与生产代码的"Kahn 拓扑序"是两条独立路径。
+- **第 34–41 行 `key`**：把四种策略统一成"最小键优先"，`Critical` 用 `-rank[u]`（取负后最小的就是 rank 最大的），与 `ReadyOrder::better` 的 `rank[a]>rank[b]` 等价。
+- **第 44–45 行**：先按 `(release, vertex)` 排序，再用游标 `nextRelease` 把"当前时刻已就绪"的任务塞进 `pending`。相比每轮扫全表 O(n)，这是 O(n log n + n log n) 的整体排序，也是注释里说的性能改进点。
+- **第 46 行 `std::set<pair<Time,int>>`**：`pair` 的字典序天然实现"键相同则顶点下标小者优先"，与 `better` 的第 18 行（ReadyOrder.cpp）兜底完全一致；`set` 的 `begin()` 就是最优元素（O(1) 读、O(log n) 删）。
+- **第 49 行 `<= now`**：就绪时刻恰为 `now` 的任务也要参与本轮派发 —— 与 `simulate` 的"批量完成后立即派发"语义对齐。若写成 `< now`，边界任务会被推迟一轮，校验器就会误报。
 
-复杂度 O((n+e) + n log n)。它被调用的位置：`src/services/src/PolicyReview.cpp:29`（四种策略逐一校验）、`src/io/src/ExportBundle.cpp:30`（导出前置校验）、以及测试里的规模化回归。
+复杂度 O((n+e) + n log n)。它被调用的位置：`src/services/src/PolicyReview.cpp:29`（四种策略逐一校验）、`src/io/src/ExportBundle.cpp:69`（导出前置校验）、以及测试里的规模化回归。
 
 ---
 
@@ -763,9 +848,9 @@ Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 6. **有序表插入用 `>=`** → 同优先级顺序被破坏、与堆不一致。代码用一个严格全序 `better` 让插入位置唯一（`src/structures/src/ReadyOrder.cpp:18`）。
 7. **比较键随等待时间变化** → 堆与有序表结果分叉。代码把键固定在入队时刻（`src/structures/include/ReadyOrder.h:8` 注释、§7）。
 8. **AOE 用点权不拆点** → 无法算 ES/LS。代码拆成 `2i / 2i+1` 带权边（`src/algorithms/src/AdvancedScheduler.cpp:137`）。
-9. **AOE 不统一源汇** → 多起点图 `ve[sink]` 未定义。代码加超级源汇（154、156 行）。
-10. **LS 用 `vl[2i]`** → 少减一个工期。代码用 `vl[2i+1]-duration`（200 行）。
-11. **`3n+e` 上界算错或用 `int` 溢出** → 分配不足后越界。代码先做溢出检查再分配（136 行）。
+9. **AOE 不统一源汇** → 多起点图 `ve[sink]` 未定义。代码加超级源汇（138、140 行，AdvancedScheduler.cpp）。
+10. **LS 用 `vl[2i]`** → 少减一个工期。代码用 `vl[2i+1]-duration`（184 行，AdvancedScheduler.cpp）。
+11. **`3n+e` 上界算错或用 `int` 溢出** → 分配不足后越界。代码先做溢出检查再分配（120 行，AdvancedScheduler.cpp）。
 12. **归并相等时取右侧** → 排序不稳定，等待并列的输入顺序被打乱。代码 `before(a[j],a[i])` 相等取左（`PriorityScheduler.cpp:31`）。
 13. **递归 DFS 找环** → 万级长链爆栈。代码用显式栈（`src/algorithms/src/CyclePath.cpp:7`）。
 14. **只看 pop 耗时评价堆/表** → 得出反向结论。必须同时报完整调度耗时与 peak（§6.3 表格）。
@@ -822,6 +907,6 @@ Cycle path: J01 J04 J08 J11 J13 J14 J15 J01
 ### 15.5 数据结构选择依据（报告第 3 章可直接用）
 
 - **邻接表而非邻接矩阵**：图为稀疏（15 顶点 / 23 边，1 万顶点时边约 1–3 万），矩阵 O(n²) 存储且"某任务的后继"要扫 n 列；邻接表 O(n+e) 存储、后继遍历 O(outdeg)，正好匹配"拓扑排序逐边递减入度"的访问模式。
-- **入度单独存字段而不是每次数边**：建图时 O(1) 增量维护（`addDependency` 第 71 行），Kahn 与调度各读一份副本，避免每次 O(e) 重算。
+- **入度单独存字段而不是每次数边**：建图时 O(1) 增量维护（`addDependency` 第 47 行，TaskGraph.cpp），Kahn 与调度各读一份副本，避免每次 O(e) 重算。
 - **就绪集合用有序线性表而非堆（M3 必做项）**：题目要求体会"有序插入 + 取最值 O(1)"的取舍；r 在本数据下只有 3，堆的对数优势体现不出来（§6.3 实测 chain 形峰值 1 时堆反而更慢）。E1 再把堆补上做对照。
 - **固定数组 + 容量预分配而非动态扩容**：容量在文件读入时已确定（顶点数 = 任务行数、边数 = 依赖行数），`unique_ptr<T[]>` 一次分配，插入严格 O(1)，也让"失败不破坏旧图"的事务式载入（先建新图再 `swap`）变得简单。
