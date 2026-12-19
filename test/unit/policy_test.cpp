@@ -1,5 +1,5 @@
-#include "services/ResultValidator.h"
-#include "algorithms/CyclePath.h"
+#include "ResultValidator.h"
+#include "CyclePath.h"
 #include <random>
 #include <iostream>
 using namespace dagflow;

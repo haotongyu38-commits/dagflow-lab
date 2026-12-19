@@ -1,5 +1,5 @@
-#include "services/ResultValidator.h"
-#include "services/Benchmark.h"
+#include "ResultValidator.h"
+#include "Benchmark.h"
 #include <iostream>
 using namespace dagflow;
 int main() {

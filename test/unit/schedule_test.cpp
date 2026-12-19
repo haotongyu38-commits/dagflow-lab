@@ -1,5 +1,5 @@
-#include "algorithms/PriorityScheduler.h"
-#include "io/TaskLoader.h"
+#include "PriorityScheduler.h"
+#include "TaskLoader.h"
 #include <fstream>
 #include <sstream>
 #include <iostream>

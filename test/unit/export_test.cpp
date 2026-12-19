@@ -1,6 +1,6 @@
-#include "io/ExportBundle.h"
-#include "io/TaskLoader.h"
-#include "structures/GraphEditor.h"
+#include "ExportBundle.h"
+#include "TaskLoader.h"
+#include "GraphEditor.h"
 #include <fstream>
 #include <iostream>
 #include <sstream>

@@ -1,5 +1,5 @@
 #include "CsvReader.h"
-#include "model/TextValidation.h"
+#include "TextValidation.h"
 #include <utility>
 
 namespace dagflow {

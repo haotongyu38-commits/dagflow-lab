@@ -1,6 +1,6 @@
-#include "algorithms/TopologicalSort.h"
-#include "structures/CircularQueue.h"
-#include "io/TaskLoader.h"
+#include "TopologicalSort.h"
+#include "CircularQueue.h"
+#include "TaskLoader.h"
 #include <fstream>
 #include <iostream>
 #include <sstream>

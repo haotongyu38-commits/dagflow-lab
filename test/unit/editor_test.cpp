@@ -1,6 +1,6 @@
-#include "structures/GraphEditor.h"
-#include "algorithms/AdvancedScheduler.h"
-#include "io/TaskLoader.h"
+#include "GraphEditor.h"
+#include "AdvancedScheduler.h"
+#include "TaskLoader.h"
 #include <sstream>
 #include <iostream>
 using namespace dagflow;

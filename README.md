@@ -81,20 +81,30 @@ CSV -> TaskLoader -> TaskGraph (邻接表 + 自实现ID散列表)
 | visualization | 本地 HTML/JS 工作台 |
 | doc | 需求、设计、知识地图、基准、导出协议、导入指南 |
 
-**CMake 结构**：每个小模块各有自己的 `CMakeLists.txt`，`src/` 下的 `CMakeLists.txt` 决定可执行文件与子目录顺序，根目录的 `CMakeLists.txt` 只管项目设置并 `add_subdirectory`。
+**源码结构**：每个模块目录内再分 `include/`（头文件，只放声明）与 `src/`（源文件，放实现），`src/` 根目录下只有两个可执行文件的源文件；每个模块各有自己的 `CMakeLists.txt`。
 
 ```text
-CMakeLists.txt                  项目设置（C++17、警告级别、可选 sanitizer）+ 子目录调度
-├── src/CMakeLists.txt          两个可执行文件 dagflow / dagflow_benchmark
-│   ├── model/CMakeLists.txt       dagflow_model      文本校验
-│   ├── structures/CMakeLists.txt  dagflow_structures 图、哈希索引、队列、有序表、堆、图编辑
-│   ├── algorithms/CMakeLists.txt  dagflow_algorithms 拓扑排序、找环、串行/多处理器调度、AOE
-│   ├── services/CMakeLists.txt    dagflow_services   独立校验、策略比较、基准
-│   └── io/CMakeLists.txt          dagflow_io         CSV 解析、语义校验、导出
-└── test/CMakeLists.txt         全部 16 个测试（单元 + 集成 + 跨语言校验）
+CMakeLists.txt                     项目设置（C++17、警告级别、可选 sanitizer）+ 子目录调度
+├── src/CMakeLists.txt             两个可执行文件 dagflow / dagflow_benchmark
+│   ├── main.cpp, benchmark_main.cpp
+│   └── <模块>/
+│       ├── include/*.h            头文件：只有声明
+│       ├── src/*.cpp              源文件：只有实现
+│       └── CMakeLists.txt         该模块的静态库 target
+├── test/CMakeLists.txt            全部 16 个测试（单元 + 集成 + 跨语言校验）
 ```
 
-依赖方向是单向的：`model → structures → algorithms → services → io`，可执行文件只链接最上面的 `dagflow_io` 与 `dagflow_services`。
+五个模块与对应的库：
+
+| 模块目录 | 库 | 内容 |
+|---|---|---|
+| src/model | dagflow_model | 文本校验 |
+| src/structures | dagflow_structures | 图、哈希索引、队列、有序表、堆、图编辑 |
+| src/algorithms | dagflow_algorithms | 拓扑排序、找环、串行/多处理器调度、AOE |
+| src/services | dagflow_services | 独立校验、策略比较、基准 |
+| src/io | dagflow_io | CSV 解析、语义校验、导出 |
+
+依赖方向是单向的：`model → structures → algorithms → services → io`，可执行文件只链接最上面的 `dagflow_io` 与 `dagflow_services`；代码里 `#include` 只写头文件名（如 `#include "TaskGraph.h"`），搜索路径由各模块自己的 `include/` 目录提供。
 
 重点阅读：[数据结构知识地图](doc/knowledge_map.md)（教材指定版本、先修、基础、进阶、扩充路线）、[需求追踪](doc/requirements.md)、[性能实验](doc/benchmark.md)、[导出协议](doc/export_schema.md)、[开发日志](doc/development_log.md)、[预报告验收](doc/pre_report.md)。
 

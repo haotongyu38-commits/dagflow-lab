@@ -1,5 +1,5 @@
 #pragma once
-#include "structures/TaskGraph.h"
+#include "TaskGraph.h"
 #include <vector>
 
 namespace dagflow {

@@ -1,7 +1,7 @@
 #include "AdvancedScheduler.h"
 #include "TopologicalSort.h"
-#include "structures/MinHeap.h"
-#include "structures/OrderedList.h"
+#include "MinHeap.h"
+#include "OrderedList.h"
 #include <chrono>
 #include <limits>
 #include <ostream>

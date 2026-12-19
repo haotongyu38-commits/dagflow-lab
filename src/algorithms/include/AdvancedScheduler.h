@@ -1,6 +1,6 @@
 #pragma once
 #include "PriorityScheduler.h"
-#include "structures/ReadyOrder.h"
+#include "ReadyOrder.h"
 #include <cstdint>
 #include <iosfwd>
 #include <memory>

@@ -1,5 +1,5 @@
 #pragma once // 防止重复包含
-#include "structures/TaskGraph.h"
+#include "TaskGraph.h"
 #include <memory>
 namespace dagflow
 {

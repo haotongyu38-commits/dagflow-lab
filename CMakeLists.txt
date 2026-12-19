@@ -9,10 +9,9 @@ option(DAGFLOW_SANITIZERS "Enable address and undefined behavior sanitizers" OFF
 # 可执行文件统一输出到构建根目录（README/CI 里都是 ./build/dagflow 这种写法）
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-# 全局编译配置：头文件搜索根目录为 src/，统一警告级别，可选 sanitizer。
-# 所有模块库与可执行文件都链接它，省得每个文件重复写一遍编译选项。
+# 全局编译配置：统一警告级别与可选 sanitizer。
+# 头文件的搜索路径由各个模块自己的 include/ 目录提供（见 src/<模块>/CMakeLists.txt）。
 add_library(dagflow_config INTERFACE)
-target_include_directories(dagflow_config INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(dagflow_config INTERFACE -Wall -Wextra -Wpedantic)
   if(DAGFLOW_SANITIZERS)

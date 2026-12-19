@@ -7,20 +7,20 @@
 
 | 环节 | 算法 | 位置 | 核心数据结构 | 题目编号 |
 |---|---|---|---|---|
-| 建图 | 数组式邻接表 + 入度表 | `src/structures/TaskGraph.h` | `Vertex[]`、`Edge[]` 链式后继 | **M1** |
-| 编号索引 | FNV-1a + 开放寻址线性探测 | `src/structures/TaskGraph.h:21-28` | `int[] ids_`，存 `index+1` | **M1** |
-| 拓扑排序 | Kahn（BFS 式入度递减） | `src/algorithms/TopologicalSort.cpp` | 自实现循环队列 | **M2** |
-| 判环还原 | 三色迭代 DFS，回边即环 | `src/algorithms/CyclePath.h` | 显式栈 `Frame{u,edge}` | **M2** |
-| 串行调度 | 有序线性表就绪调度 | `src/structures/OrderedList.h` + `src/algorithms/PriorityScheduler.cpp` | 尾部最优、pop O(1) | **M3** |
-| 统计输出 | 时间轴 / 工期 / 平均等待 / 就绪峰值 | `src/algorithms/PriorityScheduler.cpp:39-41,76-82` | — | **M4** |
-| 排序 | 自实现稳定归并排序 | `src/algorithms/PriorityScheduler.cpp:26-35` | 外部缓冲 `tmp` | **M5** |
-| 查询 | 前驱/后继/区间 | `src/algorithms/PriorityScheduler.cpp:62-75` | 邻接表 + 行扫描 | **M5** |
+| 建图 | 数组式邻接表 + 入度表 | `src/structures/include/TaskGraph.h` + `src/structures/src/TaskGraph.cpp` | `Vertex[]`、`Edge[]` 链式后继 | **M1** |
+| 编号索引 | FNV-1a + 开放寻址线性探测 | `src/structures/src/TaskGraph.cpp:8-15` | `int[] ids_`，存 `index+1` | **M1** |
+| 拓扑排序 | Kahn（BFS 式入度递减） | `src/algorithms/src/TopologicalSort.cpp` | 自实现循环队列 | **M2** |
+| 判环还原 | 三色迭代 DFS，回边即环 | `src/algorithms/src/CyclePath.cpp` | 显式栈 `Frame{u,edge}` | **M2** |
+| 串行调度 | 有序线性表就绪调度 | `src/structures/src/OrderedList.cpp` + `src/algorithms/src/PriorityScheduler.cpp` | 尾部最优、pop O(1) | **M3** |
+| 统计输出 | 时间轴 / 工期 / 平均等待 / 就绪峰值 | `src/algorithms/src/PriorityScheduler.cpp:39-41,76-82` | — | **M4** |
+| 排序 | 自实现稳定归并排序 | `src/algorithms/src/PriorityScheduler.cpp:26-35` | 外部缓冲 `tmp` | **M5** |
+| 查询 | 前驱/后继/区间 | `src/algorithms/src/PriorityScheduler.cpp:62-75` | 邻接表 + 行扫描 | **M5** |
 | 菜单 | 非法输入处理 | `src/main.cpp` | — | **M6** |
-| 并行/堆调度 | 小顶堆 + 事件驱动模拟 | `src/structures/MinHeap.h` + `src/algorithms/AdvancedScheduler.h` | 上浮/下沉、`running[8]` | **E1 / E3** |
-| 策略 | 四种比较键（全序） | `src/structures/ReadyOrder.h` | `better(a,b)` | E1 |
-| 关键路径 | AOE 活动在边上 + 正反两遍 DP | `src/algorithms/AdvancedScheduler.h:132-217` | 拆点 `2i / 2i+1` | **E2** |
-| 尾秩 | 逆拓扑 DP | `src/algorithms/AdvancedScheduler.h:19-35` | 一遍反向扫描 | E1（Critical 策略） |
-| 交叉校验 | 独立事件重放 | `src/services/ResultValidator.h` | `std::set<pair<Time,int>>` | E2/E3 证据 |
+| 并行/堆调度 | 小顶堆 + 事件驱动模拟 | `src/structures/src/MinHeap.cpp` + `src/algorithms/src/AdvancedScheduler.cpp` | 上浮/下沉、`running[8]` | **E1 / E3** |
+| 策略 | 四种比较键（全序） | `src/structures/src/ReadyOrder.cpp` | `better(a,b)` | E1 |
+| 关键路径 | AOE 活动在边上 + 正反两遍 DP | `src/algorithms/src/AdvancedScheduler.cpp:116-201` | 拆点 `2i / 2i+1` | **E2** |
+| 尾秩 | 逆拓扑 DP | `src/algorithms/src/AdvancedScheduler.cpp:11-27` | 一遍反向扫描 | E1（Critical 策略） |
+| 交叉校验 | 独立事件重放 | `src/services/src/ResultValidator.cpp` | `std::set<pair<Time,int>>` | E2/E3 证据 |
 
 真实运行（`data/normal`，15 任务 / 23 边）作为全文的例子：
 
@@ -39,55 +39,58 @@ AOE:    理论工期=36 关键活动=7 关键路径 J01 J03 J06 J09 J12 J14 J15
 ### 1.1 为什么是"数组 + 链式 next"而不是 `vector<vector<int>>`
 
 ```cpp
-11: struct Task { std::string id, name; int duration = 0, priority = 0; };
-12: struct Edge { int to = -1, next = -1; };
-14:     struct Vertex { Task task; int head = -1, degree = 0; };
-15:     std::unique_ptr<Vertex[]> vertices_;
-16:     std::unique_ptr<Edge[]> edges_;
-17:     int n_ = 0, e_ = 0, vc_ = 0, ec_ = 0;   // n_/e_ 当前用量，vc_/ec_ 预留容量
+// src/structures/include/TaskGraph.h
+7: struct Task { std::string id, name; int duration = 0, priority = 0; };
+8: struct Edge { int to = -1, next = -1; };  // next 为同源下一条边
+10:     struct Vertex { Task task; int head = -1, degree = 0; };  // 出边表头与入度
+11:     std::unique_ptr<Vertex[]> vertices_;
+12:     std::unique_ptr<Edge[]> edges_;
+13:     int n_ = 0, e_ = 0, vc_ = 0, ec_ = 0;  // 现有数与容量
 ```
 
-- 第 14 行把**任务数据、后继链表头 `head`、入度 `degree`** 放在同一个 `Vertex` 里。三者都是"每顶点一份"的信息，放在一起展开成连续数组，遍历后继时 `vertices_[u].head` 与任务字段处在同一 cache line 附近，这是邻接表相对"边表 + 多次扫描"的局部性优势。
-- 第 12 行 `Edge` 只有 `to` 和 `next`：不需要 `weight`，因为本题任务时长挂在**顶点**上，边只表达"先后约束"，权为 0。
-- 第 15–16 行用 `unique_ptr<T[]>` 一次分配：建图后容量固定，`addTask` 只是游标自增，没有 `vector` 的扩容与搬移，因此**单次插入是严格 O(1)**，这对后面"读入建图 O(n+e)"的复杂度推导是前提。
-- 第 17 行的 `vc_/ec_` 与 `n_/e_` 分离，是为了 `addDependency` 能区分"容量用尽"（返回 false 且不破坏图）与"重复边"（也返回 false）。二者都失败，但语义不同，测试分别覆盖。
+- 第 10 行把**任务数据、后继链表头 `head`、入度 `degree`** 放在同一个 `Vertex` 里。三者都是"每顶点一份"的信息，放在一起展开成连续数组，遍历后继时 `vertices_[u].head` 与任务字段处在同一 cache line 附近，这是邻接表相对"边表 + 多次扫描"的局部性优势。
+- 第 8 行 `Edge` 只有 `to` 和 `next`：不需要 `weight`，因为本题任务时长挂在**顶点**上，边只表达"先后约束"，权为 0。
+- 第 11–12 行用 `unique_ptr<T[]>` 一次分配：建图后容量固定，`addTask` 只是游标自增，没有 `vector` 的扩容与搬移，因此**单次插入是严格 O(1)**，这对后面"读入建图 O(n+e)"的复杂度推导是前提。
+- 第 13 行的 `vc_/ec_` 与 `n_/e_` 分离，是为了 `addDependency` 能区分"容量用尽"（返回 false 且不破坏图）与"重复边"（也返回 false）。二者都失败，但语义不同，测试分别覆盖。
 
 ### 1.2 头插法建边与入度维护
 
 ```cpp
-66:     bool addDependency(int from, int to) {
-67:         checkVertex(from); checkVertex(to);
-68:         if (e_ == ec_) return false;                                  // 容量不足，事务性拒绝
-69:         for (int i=firstEdge(from); i!=-1; i=nextEdge(i)) if (edgeTo(i)==to) return false;  // 重复边
-70:         edges_[e_] = {to, vertices_[from].head}; vertices_[from].head = e_++;
-71:         ++vertices_[to].degree; return true;
-72:     }
+// src/structures/src/TaskGraph.cpp
+42: bool TaskGraph::addDependency(int from, int to) {
+43:     checkVertex(from); checkVertex(to);
+44:     if (e_ == ec_) return false;
+45:     for (int i=firstEdge(from); i!=-1; i=nextEdge(i)) if (edgeTo(i)==to) return false;  // 重复边直接拒绝
+46:     edges_[e_] = {to, vertices_[from].head}; vertices_[from].head = e_++;  // 头插法建边，接到原表头
+47:     ++vertices_[to].degree; return true;  // 后继入度加一
+48: }
 ```
 
-- 第 69 行是**重复边检测**，必须逐个后继比较，代价 O(outdeg(from))。所以"建图期望 O(n+e)"里每一对同源出边还要互相比较一次：**星形图**（一个源点连 n−1 条边）退化为 O(n²)。**这一点基准没有覆盖**：`Benchmark.h:14` 的 `wide` 形其实是 `0` 条边（`shape==Shape::Wide?0:...`），`layered` 形每点出度固定 3，所以测到的建图耗时主要由边数决定（1 万顶点：chain 9999 边 → 0.59 ms，layered 29904 边 → 1.21 ms，与边数近似线性）。报告里若要说"建图是 O(n+e)"，须限定"在出度有界的图上"，并把星形列为已知最坏情形。
-- 第 70 行是**头插**：新边的 `next` 指向旧表头，然后表头改指新边。这样单次插入 O(1)，代价是**后继遍历顺序与插入顺序相反**。CSV 中 `J01,J03` 先出现、`J01,J04` 后出现，打印出来是 `J01 -> J04 J03`（真实输出可验证）。全项目有三处代码显式处理这个反转：
-  - `GraphEditor.h:23-27`：重建图时先收集目标再**倒序**回插，保持遍历顺序不变；
-  - `ExportBundle.h:18-20`：写 deps.csv 时用 `rbegin/rend` 倒序输出，保证导出再导入是同构的；
+- 第 45 行是**重复边检测**，必须逐个后继比较，代价 O(outdeg(from))。所以"建图期望 O(n+e)"里每一对同源出边还要互相比较一次：**星形图**（一个源点连 n−1 条边）退化为 O(n²)。**这一点基准没有覆盖**：`Benchmark.cpp:14` 的 `wide` 形其实是 `0` 条边（`shape==Shape::Wide?0:...`），`layered` 形每点出度固定 3，所以测到的建图耗时主要由边数决定（1 万顶点：chain 9999 边 → 0.59 ms，layered 29904 边 → 1.21 ms，与边数近似线性）。报告里若要说"建图是 O(n+e)"，须限定"在出度有界的图上"，并把星形列为已知最坏情形。
+- 第 46 行是**头插**：新边的 `next` 指向旧表头，然后表头改指新边。这样单次插入 O(1)，代价是**后继遍历顺序与插入顺序相反**。CSV 中 `J01,J03` 先出现、`J01,J04` 后出现，打印出来是 `J01 -> J04 J03`（真实输出可验证）。全项目有三处代码显式处理这个反转：
+  - `GraphEditor.cpp:41-54`：重建图时先收集目标再**倒序**回插，保持遍历顺序不变；
+  - `ExportBundle.cpp:19-21`：写 deps.csv 时用 `rbegin/rend` 倒序输出，保证导出再导入是同构的；
   - Kahn 的拓扑序因此也受此影响（见 §3 的 trace）。
-- 第 71 行维护入度，是后续"入度表"功能与 Kahn 的零入度判断的唯一数据来源，**只有这一条写路径**，不会出现入度与边数不一致。
+- 第 47 行维护入度，是后续"入度表"功能与 Kahn 的零入度判断的唯一数据来源，**只有这一条写路径**，不会出现入度与边数不一致。
 
 ### 1.3 哈希索引：为什么要自己写，以及 `index+1` 的技巧
 
 ```cpp
-21:     std::size_t idSlot(const std::string& id) const {
-22:         std::uint64_t h = 14695981039346656037ULL;          // FNV-1a offset basis
-23:         for (unsigned char c : id) { h ^= c; h *= 1099511628211ULL; }
-24:         std::size_t slot = static_cast<std::size_t>(h) & (idCapacity_-1);   // 容量是 2 的幂 ⇒ 用掩码取模
-25:         while (ids_[slot] && vertices_[ids_[slot]-1].task.id != id)          // 线性探测
-26:             slot = (slot+1) & (idCapacity_-1);
-27:         return slot;
-28:     }
+// src/structures/src/TaskGraph.cpp
+8: std::size_t TaskGraph::idSlot(const std::string& id) const {
+9:     std::uint64_t h = 14695981039346656037ULL;  // FNV-1a 初始常量
+10:     for (unsigned char c : id) { h ^= c; h *= 1099511628211ULL; }  // 逐字符异或再乘质数
+11:     std::size_t slot = static_cast<std::size_t>(h) & (idCapacity_-1);  // 取模定位起始槽
+12:     while (ids_[slot] && vertices_[ids_[slot]-1].task.id != id)  // 线性探测找空槽或自身
+13:         slot = (slot+1) & (idCapacity_-1);
+14:     return slot;
+15: }
 ```
 
-- 第 22–23 行 FNV-1a：逐字节 `xor` 再乘质数，无查表、无状态，对短 ASCII 编号（`J01`）分布良好且实现只有两行。
-- 第 24 行要求 `idCapacity_` 是 2 的幂（构造函数第 37–42 行翻倍到 `2*vertices`），这样才能把取模换成按位与，避免 `%` 的除法开销。
-- **关键设计**：第 25 行 `ids_[slot]` 为 0 表示空槽，非空则存 `index+1`。因为顶点下标 0 是合法值，如果直接存 `index`，就无法用 0 表示"空"。这是一个把哨兵值塞进值域的经典技巧，`findTask` 里 `ids_[idSlot(id)]-1` 一行完成"查不到返回 -1"。
-- 第 25 行同时是探测终止条件：**槽为空（没这个 id）** 或 **槽里的 id 相等（找到）**。注意比较用的是 `vertices_[ids_[slot]-1].task.id`，即槽里存的是下标、真实字符串在顶点数组里——索引不复制字符串，`Vertex` 拥有唯一副本。
+- 第 9–10 行 FNV-1a：逐字节 `xor` 再乘质数，无查表、无状态，对短 ASCII 编号（`J01`）分布良好且实现只有两行。
+- 第 11 行要求 `idCapacity_` 是 2 的幂（构造函数第 20–25 行翻倍到 `2*vertices`），这样才能把取模换成按位与，避免 `%` 的除法开销。
+- **关键设计**：第 12 行 `ids_[slot]` 为 0 表示空槽，非空则存 `index+1`。因为顶点下标 0 是合法值，如果直接存 `index`，就无法用 0 表示"空"。这是一个把哨兵值塞进值域的经典技巧，`findTask` 里 `ids_[idSlot(id)]-1` 一行完成"查不到返回 -1"。
+- 第 12 行同时是探测终止条件：**槽为空（没这个 id）** 或 **槽里的 id 相等（找到）**。注意比较用的是 `vertices_[ids_[slot]-1].task.id`，即槽里存的是下标、真实字符串在顶点数组里——索引不复制字符串，`Vertex` 拥有唯一副本。
 - 装载因子由 `idCapacity_ >= 2*n` 保证 ≤ 0.5，线性探测的平均探测数 ≤ 1.5，读入建图从"每个依赖边线性查找编号 O(n)"降为期望 O(1)。**没有这个索引，`loadTasks` 里每条依赖两次数编号就是 O(e·n)**，1 万条边时足以毁掉整体复杂度。
 
 ### 1.4 容量/语义校验集中在 `addTask`
@@ -331,7 +334,7 @@ t=18 就绪{J07(p2),J06(p4),J05(p5)} → J07      J07[18,21]
 **等价性**：两者共用同一个 `ReadyOrder::better`，且 `better` 是**严格全序**（见 §7），所以"每次取出的最优元素序列"完全相同。代码里这件事不只是推理，而是被基准测试当断言用：
 
 ```cpp
-// src/services/Benchmark.h:50,57,61
+// src/services/src/Benchmark.cpp:48,55,59
 if(!equalSchedules(advancedSchedule(warm,1,false),advancedSchedule(warm,1,true))) throw ...;
 ```
 
@@ -347,10 +350,10 @@ if(!equalSchedules(advancedSchedule(warm,1,false),advancedSchedule(warm,1,true))
 
 结论必须分两列说：
 1. **只看"取最值耗时"（pop）**，有序表几乎全面占优（wide 下 24 ns vs 160 ns），因为这列只量了 pop，而有序表的 pop 是 O(1) 取尾部；堆的 pop 每次要下沉 log n 层。
-2. **看完整调度耗时**，wide 形（peak=10000）有序表退化为 60 ms，堆只要 1.7 ms——因为有序表的真实代价埋在 **push 的 O(r) 搬移**里，而 `popNs` 插桩（`AdvancedScheduler.h:76-81`）只包住了 `q.pop()`。
+2. **看完整调度耗时**，wide 形（peak=10000）有序表退化为 60 ms，堆只要 1.7 ms——因为有序表的真实代价埋在 **push 的 O(r) 搬移**里，而 `popNs` 插桩（`src/algorithms/src/AdvancedScheduler.cpp:70-75`）只包住了 `q.pop()`。
 3. 结论：**"取最值快"≠"整体快"**，必须同时给出完整调度耗时与就绪队列规模，否则实验会得出误导性结论。这也解释了为什么 E1 要求同时比较两者。
 
-计时实现（`AdvancedScheduler.h:76-81`）用 `std::chrono::steady_clock`，只把 `q.pop()` 包在两次 `now()` 之间，累加纳秒。`main.cpp:92` 会打印一行 `Single instrumented run; timer overhead included` —— 单次插桩、含计时开销，所以只适合**量级比较**，不能当精确基准；真正的基准在 `benchmark()` 里做 11 次重复取中位数/p95（`Benchmark.h:44-66`）。
+计时实现（`src/algorithms/src/AdvancedScheduler.cpp:70-75`）用 `std::chrono::steady_clock`，只把 `q.pop()` 包在两次 `now()` 之间，累加纳秒。`main.cpp:92` 会打印一行 `Single instrumented run; timer overhead included` —— 单次插桩、含计时开销，所以只适合**量级比较**，不能当精确基准；真正的基准在 `benchmark()` 里做 11 次重复取中位数/p95（`src/services/src/Benchmark.cpp:42-64`）。
 
 ---
 
@@ -606,7 +609,7 @@ t=13 J06 上 CPU1 → 结束于 21（AOE 里 ES=10 结束于 18，晚了 3）
 Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 ```
 
-`FIFO`/`Critical` 命中下界 36，而 `Priority` 39。下界公式 `max(关键路径, ⌈Σw/m⌉)` 写在 `PolicyReview.h:15`，它是**可证明但不能保证达到**的下界——报告里必须这样表述，不能宣称"最优"。
+`FIFO`/`Critical` 命中下界 36，而 `Priority` 39。下界公式 `max(关键路径, ⌈Σw/m⌉)` 写在 `src/services/src/PolicyReview.cpp:24`，它是**可证明但不能保证达到**的下界——报告里必须这样表述，不能宣称"最优"。
 
 容量与安全：`rows` 与 `cpu` 都按 `n` 预分配（每任务恰好写一行，`s.count` 从 0 递增），`peak` 不会超过 n，`totalWait` 用 64 位 `Time`（`using Time = std::int64_t`），避免长工期累计溢出。
 
@@ -676,7 +679,7 @@ Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 
 ### 11.5 M5 的查询部分：别把复杂度说高
 
-`src/algorithms/PriorityScheduler.cpp:62-75` 里的三个查询，复杂度必须如实写：
+`src/algorithms/src/PriorityScheduler.cpp:62-75` 里的三个查询，复杂度必须如实写：
 
 ```cpp
 62: void printTaskQuery(...) {
@@ -729,7 +732,7 @@ Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 - **第 48 行 `std::set<pair<Time,int>>`**：`pair` 的字典序天然实现"键相同则顶点下标小者优先"，与 `better` 的第 25 行兜底完全一致；`set` 的 `begin()` 就是最优元素（O(1) 读、O(log n) 删）。
 - **第 51 行 `<= now`**：就绪时刻恰为 `now` 的任务也要参与本轮派发 —— 与 `simulate` 的"批量完成后立即派发"语义对齐。若写成 `< now`，边界任务会被推迟一轮，校验器就会误报。
 
-复杂度 O((n+e) + n log n)。它被调用的位置：`PolicyReview.h:19`（四种策略逐一校验）、`ExportBundle.h:29`（导出前置校验）、以及测试里的规模化回归。
+复杂度 O((n+e) + n log n)。它被调用的位置：`src/services/src/PolicyReview.cpp:29`（四种策略逐一校验）、`src/io/src/ExportBundle.cpp:30`（导出前置校验）、以及测试里的规模化回归。
 
 ---
 
@@ -752,19 +755,19 @@ Priority 39/3   FIFO 36/5   Shortest 39/3   Critical 36/5
 
 ## 14. 陷阱清单（每条都对应代码里的某个具体写法）
 
-1. **在图上原地减入度** → 一次运行后图不可复用。代码用 `degree[]` 副本（`TopologicalSort.cpp:7`、`PriorityScheduler.cpp:8`、`AdvancedScheduler.h:50`）。
+1. **在图上原地减入度** → 一次运行后图不可复用。代码用 `degree[]` 副本（`TopologicalSort.cpp:7`、`PriorityScheduler.cpp:8`、`src/algorithms/src/AdvancedScheduler.cpp:42`）。
 2. **拓扑序 = 执行顺序** → 违反 P3 要求。代码把"合法性"（入度归零才入就绪表）与"取出顺序"（优先级）分开（§5.2）。
-3. **边完成边派发** → 结果依赖机器编号、出现假并行。代码强制"批量完成再派发"（`AdvancedScheduler.h:97`）。
+3. **边完成边派发** → 结果依赖机器编号、出现假并行。代码强制"批量完成再派发"（`src/algorithms/src/AdvancedScheduler.cpp:89`）。
 4. **用 `v1` 代表空闲** → 顶点 0 与 -1 混淆。代码用 `-1`（`running[k]=-1`、`firstEdge` 返回 -1、`Edge.next` 默认 -1）。
-5. **哈希槽存 0 表示空** → 顶点下标 0 无法表示。代码存 `index+1`（`TaskGraph.h:25`）。
-6. **有序表插入用 `>=`** → 同优先级顺序被破坏、与堆不一致。代码用一个严格全序 `better` 让插入位置唯一（`ReadyOrder.h:25`）。
-7. **比较键随等待时间变化** → 堆与有序表结果分叉。代码把键固定在入队时刻（`ReadyOrder.h:15` 注释、§7）。
-8. **AOE 用点权不拆点** → 无法算 ES/LS。代码拆成 `2i / 2i+1` 带权边（`AdvancedScheduler.h:153`）。
+5. **哈希槽存 0 表示空** → 顶点下标 0 无法表示。代码存 `index+1`（`src/structures/src/TaskGraph.cpp:40`）。
+6. **有序表插入用 `>=`** → 同优先级顺序被破坏、与堆不一致。代码用一个严格全序 `better` 让插入位置唯一（`src/structures/src/ReadyOrder.cpp:18`）。
+7. **比较键随等待时间变化** → 堆与有序表结果分叉。代码把键固定在入队时刻（`src/structures/include/ReadyOrder.h:8` 注释、§7）。
+8. **AOE 用点权不拆点** → 无法算 ES/LS。代码拆成 `2i / 2i+1` 带权边（`src/algorithms/src/AdvancedScheduler.cpp:137`）。
 9. **AOE 不统一源汇** → 多起点图 `ve[sink]` 未定义。代码加超级源汇（154、156 行）。
 10. **LS 用 `vl[2i]`** → 少减一个工期。代码用 `vl[2i+1]-duration`（200 行）。
 11. **`3n+e` 上界算错或用 `int` 溢出** → 分配不足后越界。代码先做溢出检查再分配（136 行）。
 12. **归并相等时取右侧** → 排序不稳定，等待并列的输入顺序被打乱。代码 `before(a[j],a[i])` 相等取左（`PriorityScheduler.cpp:31`）。
-13. **递归 DFS 找环** → 万级长链爆栈。代码用显式栈（`CyclePath.h:9`）。
+13. **递归 DFS 找环** → 万级长链爆栈。代码用显式栈（`src/algorithms/src/CyclePath.cpp:7`）。
 14. **只看 pop 耗时评价堆/表** → 得出反向结论。必须同时报完整调度耗时与 peak（§6.3 表格）。
 
 ---

@@ -1,5 +1,5 @@
 #pragma once
-#include "structures/TaskGraph.h"
+#include "TaskGraph.h"
 #include <iosfwd>
 namespace dagflow {
 bool loadTasks(std::istream& tasks, std::istream& deps, TaskGraph& graph, std::string& error);  // 失败保留旧图

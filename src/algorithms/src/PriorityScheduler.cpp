@@ -1,5 +1,5 @@
 #include "PriorityScheduler.h"
-#include "structures/OrderedList.h"
+#include "OrderedList.h"
 #include <ostream>
 namespace dagflow {
 ScheduleResult prioritySchedule(const TaskGraph& g) {

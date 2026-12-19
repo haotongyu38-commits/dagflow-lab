@@ -1,5 +1,5 @@
-#include "algorithms/AdvancedScheduler.h"
-#include "io/TaskLoader.h"
+#include "AdvancedScheduler.h"
+#include "TaskLoader.h"
 #include <fstream>
 #include <iostream>
 #include <vector>

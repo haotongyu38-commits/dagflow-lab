@@ -34,10 +34,10 @@
 
 | 主题 | 核心概念与不变量 | 项目对应代码 | 必会推导/手算 |
 |---|---|---|---|
-| 线性表【课程】 | 顺序表、链表、逻辑相邻与物理相邻、插入/删除/查找 | src/structures/OrderedList.h | 顺序表插入需移动最多 r 项；末尾取出 O(1)；链表不能直接随机访问 |
+| 线性表【课程】 | 顺序表、链表、逻辑相邻与物理相邻、插入/删除/查找 | src/structures/include/OrderedList.h | 顺序表插入需移动最多 r 项；末尾取出 O(1)；链表不能直接随机访问 |
 | 数组【课程】 | 下标映射、连续存储、容量与长度、初始化 | TaskGraph.h、TopologicalSort.cpp | 入度数组初始化 O(n)，索引访问 O(1) |
-| 栈【项目/拓展】 | LIFO、入栈出栈、递归调用栈、显式栈 | src/algorithms/CyclePath.h 的辅助显式 DFS 栈 | 进入灰色节点表示还在当前路径；边指向灰节点给出环 |
-| 队列【课程】 | FIFO、循环队列、空/满、回绕、队首队尾 | src/structures/CircularQueue.h | 使用 count 区分空满；每次入/出队 O(1) |
+| 栈【项目/拓展】 | LIFO、入栈出栈、递归调用栈、显式栈 | src/algorithms/include/CyclePath.h 的辅助显式 DFS 栈 | 进入灰色节点表示还在当前路径；边指向灰节点给出环 |
+| 队列【课程】 | FIFO、循环队列、空/满、回绕、队首队尾 | src/structures/include/CircularQueue.h | 使用 count 区分空满；每次入/出队 O(1) |
 | 串【项目】 | 字符序列、比较、编码、解析 | CsvReader.cpp、TaskLoader.cpp、TaskGraph.h | ID查找须计字符串长度；UTF-8字节数不等于字符数 |
 | 图【课程】 | 有向图、顶点、弧、入度、出度、邻接矩阵/表、稀疏图 | TaskGraph.h | 入度总和=出度总和=e；邻接表空间 O(n+e)，矩阵 O(n²) |
 | 图遍历【课程/项目】 | BFS、DFS、访问标记、连通性、遍历森林 | TopologicalSort.cpp 使用队列但不是普通 BFS；CyclePath.h 为DFS | 区分广度遍历、深度遍历、拓扑排序；邻接表遍历 O(n+e) |

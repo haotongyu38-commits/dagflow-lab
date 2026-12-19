@@ -1,5 +1,5 @@
 #include "TopologicalSort.h"
-#include "structures/CircularQueue.h"
+#include "CircularQueue.h"
 namespace dagflow {
 TopologyResult topologicalSort(const TaskGraph& g) {
     const int n=g.vertexCount();

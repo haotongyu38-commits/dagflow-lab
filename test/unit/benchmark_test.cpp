@@ -1,6 +1,6 @@
-#include "services/Benchmark.h"
-#include "services/ResultValidator.h"
-#include "structures/GraphEditor.h"
+#include "Benchmark.h"
+#include "ResultValidator.h"
+#include "GraphEditor.h"
 #include <iostream>
 using namespace dagflow;
 int main() {
